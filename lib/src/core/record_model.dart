@@ -340,6 +340,16 @@ class Record extends BaseModel implements DBExporter, HookTagger, FilesManager, 
     _ => null,
   };
 
+  /// The shape of the collection (a Dart addition, for the code that reads all fields with no map).
+  RecordShape get currentShape => _current;
+
+  /// [get] of the field at [i] of [currentShape] (a Dart addition).
+  Object? getAt(int i) {
+    final RecordShape s = _current;
+    final GetterFunc? getter = s.getters[i];
+    return getter == null ? getRaw(s.fields[i].name) : getter(this);
+  }
+
   /// FieldsData returns a shallow copy ONLY of the collection's fields record's data.
   Map<String, Object?> fieldsData() => <String, Object?>{for (final Field f in _current.fields) f.name: get(f.name)};
 

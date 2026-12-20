@@ -8,7 +8,9 @@ import 'dart:typed_data';
 
 import '../../core/base.dart';
 import '../../core/errors.dart';
+import '../../core/field.dart';
 import '../../core/record_model.dart';
+import '../../core/record_shape.dart';
 import '../../native/js_engine.dart';
 import '../../tools/cast.dart';
 import '../../tools/hook/hook.dart';
@@ -70,6 +72,8 @@ class HostType<T extends Object> {
     ...keep,
   };
 
+  List<(String, Getter<T>)>? _eager;
+
   bool matches(Object o) => o is T;
 
   Map<String, Object?> describe() => <String, Object?>{
@@ -93,12 +97,17 @@ class HostType<T extends Object> {
     final HostType<Object>? up = parent == '' ? null : host.typeNamed(parent);
     switch (method) {
       case '.':
-        return <String, Object?>{
-          if (up != null) ...?up.call(host, o, '.', a) as Map<String, Object?>?,
-          ...?doc?.call(self),
+        final List<(String, Getter<T>)> own = _eager ??= <(String, Getter<T>)>[
           for (final MapEntry<String, (Getter<T>, Setter<T>?)> e in props.entries)
-            if (!e.key.startsWith('~')) e.key: e.value.$1(self),
-        };
+            if (!e.key.startsWith('~')) (e.key, e.value.$1),
+        ];
+        final Map<String, Object?> m = <String, Object?>{};
+        if (up != null) m.addAll(up.call(host, o, '.', a) as Map<String, Object?>? ?? const <String, Object?>{});
+        if (doc != null) m.addAll(doc!(self));
+        for (int i = 0; i < own.length; i++) {
+          m[own[i].$1] = own[i].$2(self);
+        }
+        return m;
       case 'toJSON':
         if (json != null) return Plain(json!(self));
         if (up != null && up._hasJson) return Plain(up._json(o));
@@ -564,7 +573,9 @@ class ScriptHost {
     // a record comes with its plain values, so that reading them needs no call
     if (o is Record) {
       w.reference(id, typeOf(o).name, 1);
-      return w.value(recordSnapshot(o));
+      final int at = w.startBlob();
+      _writeSnapshot(w, o);
+      return w.endBlob(at);
     }
     // an event comes with its properties: a handler reads them, mostly e.record
     if (o is Event) {
@@ -573,6 +584,28 @@ class ScriptHost {
       return w.value(t.call(this, o, '.', Args.none(this)));
     }
     w.reference(id, typeOf(o).name, 0);
+  }
+
+  /// [recordSnapshot] written into [w] with no map in between.
+  void _writeSnapshot(JsWriter w, Record r) {
+    final RecordShape s = r.currentShape;
+    final int at = w.startMap();
+    int n = 0;
+    if (s.idIndex < 0) {
+      w.text('id');
+      w.str(r.id);
+      n++;
+    }
+    final List<Field> fields = s.fields;
+    for (int i = 0; i < fields.length; i++) {
+      final Object? v = r.getAt(i);
+      if (v == null || v is String || v is bool || v is int || v is double && v.isFinite || v is List<String>) {
+        w.text(fields[i].name);
+        w.value(v);
+        n++;
+      }
+    }
+    w.endMap(at, n);
   }
 
   Object? _reply(Object? v) {

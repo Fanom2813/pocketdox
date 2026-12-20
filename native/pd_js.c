@@ -59,6 +59,10 @@ typedef struct PdRef {
   int64_t id;
   void *obj;
   struct PdRef *next;
+  // The plain values of a record as the host sent them (a map in the binary format). Scripts read a few of them,
+  // so they are only turned into JavaScript values when a script asks, see __snapGet.
+  uint8_t *snap;
+  uint32_t snap_len;
 } PdRef;
 
 typedef struct {
@@ -228,6 +232,7 @@ static void pd_ref_finalizer(JSRuntime *rt, JSValueConst v) {
     p->released = realloc(p->released, p->released_size * sizeof(int64_t));
   }
   p->released[p->released_count++] = r->id;
+  free(r->snap);
   free(r);
 }
 
@@ -238,7 +243,7 @@ static JSValue pd_ref_obj(JSContext *ctx, PdJs *p, int64_t id, JSValueConst prot
   if (JS_IsException(o)) return o;
   if (p->ref_count >= p->ref_size) pd_ref_grow(p);
   r = malloc(sizeof(PdRef));
-  *r = (PdRef){id, JS_VALUE_GET_PTR(o), NULL};
+  *r = (PdRef){id, JS_VALUE_GET_PTR(o), NULL, NULL, 0};
   *pd_ref_slot(p, id) = r;
   p->ref_count++;
   JS_SetOpaque(o, r);
@@ -771,9 +776,20 @@ static JSValue pd_dec_ref(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
   if (flags) {
     JSValue st = pd_state(ctx, p, o);
     if (flags & 1) {
-      JSValue s = pd_dec(ctx, p, r, depth + 1);
-      if (JS_IsException(s)) { JS_FreeValue(ctx, st); JS_FreeValue(ctx, o); return s; }
-      JS_SetProperty(ctx, st, p->a_snap, s);
+      // the length of the snapshot and the snapshot
+      uint32_t sn;
+      if (!pd_rd_u32(r, &sn) || r->pos + sn > r->len) { JS_FreeValue(ctx, st); JS_FreeValue(ctx, o); return pd_bad(ctx); }
+      PdRef *ref = JS_GetOpaque(o, p->ref_class);
+      if (ref) {
+        if (ref->snap_len < sn) {
+          free(ref->snap);
+          ref->snap = malloc(sn);
+        }
+        memcpy(ref->snap, r->p + r->pos, sn);
+        ref->snap_len = sn;
+      }
+      r->pos += sn;
+      JS_SetProperty(ctx, st, p->a_snap, JS_NULL);
       JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt64(ctx, p->epoch));
     }
     if (flags & 2) {
@@ -1111,6 +1127,120 @@ static JSValue pd_prep(JSContext *ctx, JSValueConst self, int argc, JSValueConst
 }
 
 // __send(op) gives the message of __prep to Dart and returns the answer.
+// A dropped key of a snapshot starts with this byte, which is not in any text.
+#define PD_DROPPED 0xff
+
+// The value after [r->pos] is skipped. Snapshots have scalars and lists of texts only.
+static bool pd_skip(PdRd *r) {
+  if (r->pos >= r->len) return false;
+  uint8_t tag = r->p[r->pos++];
+  uint32_t n;
+  switch (tag) {
+    case PD_T_NULL: case PD_T_FALSE: case PD_T_TRUE: return true;
+    case PD_T_INT: case PD_T_F64:
+      r->pos += 8;
+      return r->pos <= r->len;
+    case PD_T_STR:
+      if (!pd_rd_u32(r, &n)) return false;
+      r->pos += n;
+      return r->pos <= r->len;
+    case PD_T_LIST:
+      if (!pd_rd_u32(r, &n)) return false;
+      while (n--) if (!pd_skip(r)) return false;
+      return true;
+    default: return false;
+  }
+}
+
+// The entry of [key] in the snapshot of a record: the position of its value, and where its key text starts.
+static bool pd_snap_find(PdRef *ref, const char *key, size_t kn, PdRd *r, size_t *key_at) {
+  uint32_t n, kl;
+  *r = (PdRd){ref->snap, ref->snap_len, 0, NULL, false};
+  if (r->len < 5 || r->p[0] != PD_T_MAP) return false;
+  r->pos = 1;
+  if (!pd_rd_u32(r, &n)) return false;
+  while (n--) {
+    if (!pd_rd_u32(r, &kl) || r->pos + kl > r->len) return false;
+    size_t at = r->pos;
+    r->pos += kl;
+    if (kl == kn && kl > 0 && memcmp(r->p + at, key, kn) == 0) {
+      *key_at = at;
+      return true;
+    }
+    if (!pd_skip(r)) return false;
+  }
+  return false;
+}
+
+static PdRef *pd_snap_of(PdJs *p, JSValueConst o) {
+  PdRef *ref = JS_GetOpaque(o, p->ref_class);
+  return ref && ref->snap ? ref : NULL;
+}
+
+// __snapGet(record, key) gives the value of a field in the snapshot of a record, or undefined.
+static JSValue pd_snap_get(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdRef *ref = pd_snap_of(p, argv[0]);
+  size_t kn;
+  const char *key;
+  PdRd r;
+  size_t at;
+  (void)self, (void)argc;
+  if (!ref) return JS_UNDEFINED;
+  key = JS_ToCStringLen(ctx, &kn, argv[1]);
+  if (!key) return JS_EXCEPTION;
+  bool found = pd_snap_find(ref, key, kn, &r, &at);
+  JS_FreeCString(ctx, key);
+  if (!found) return JS_UNDEFINED;
+  return pd_dec(ctx, p, &r, 1);
+}
+
+// __snapDrop(record, key): the field is not in the snapshot any more (a script has changed it).
+static JSValue pd_snap_drop(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdRef *ref = pd_snap_of(p, argv[0]);
+  size_t kn;
+  const char *key;
+  PdRd r;
+  size_t at;
+  (void)self, (void)argc;
+  if (!ref) return JS_UNDEFINED;
+  key = JS_ToCStringLen(ctx, &kn, argv[1]);
+  if (!key) return JS_EXCEPTION;
+  while (pd_snap_find(ref, key, kn, &r, &at)) ref->snap[at] = PD_DROPPED;
+  JS_FreeCString(ctx, key);
+  return JS_UNDEFINED;
+}
+
+// __snapObject(record) makes the object of the snapshot of a record, or gives undefined.
+static JSValue pd_snap_object(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdRef *ref = pd_snap_of(p, argv[0]);
+  PdRd r = {0};
+  uint32_t n, kl;
+  (void)self, (void)argc;
+  if (!ref || ref->snap_len < 5 || ref->snap[0] != PD_T_MAP) return JS_UNDEFINED;
+  r = (PdRd){ref->snap, ref->snap_len, 1, NULL, false};
+  if (!pd_rd_u32(&r, &n)) return JS_UNDEFINED;
+  JSValue o = JS_NewObject(ctx);
+  while (n--) {
+    if (!pd_rd_u32(&r, &kl) || r.pos + kl > r.len) { JS_FreeValue(ctx, o); return pd_bad(ctx); }
+    const char *key = (const char *)r.p + r.pos;
+    r.pos += kl;
+    if ((uint8_t)key[0] == PD_DROPPED && kl > 0) {
+      if (!pd_skip(&r)) { JS_FreeValue(ctx, o); return pd_bad(ctx); }
+      continue;
+    }
+    JSAtom a = JS_NewAtomLen(ctx, key, kl);
+    JSValue x = pd_dec(ctx, p, &r, 1);
+    if (JS_IsException(x)) { JS_FreeAtom(ctx, a); JS_FreeValue(ctx, o); return x; }
+    JS_DefinePropertyValue(ctx, o, a, x, JS_PROP_C_W_E);
+    JS_FreeAtom(ctx, a);
+  }
+  return o;
+}
+
+
 static JSValue pd_send_fn(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
   if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
@@ -1358,6 +1488,9 @@ PD_API PdJs *pd_js_new(int64_t limit_ms, int64_t memory_mb) {
   JS_SetPropertyStr(p->ctx, g, "__prep", JS_NewCFunction(p->ctx, pd_prep, "__prep", 3));
   JS_SetPropertyStr(p->ctx, g, "__send", JS_NewCFunction(p->ctx, pd_send_fn, "__send", 1));
   JS_SetPropertyStr(p->ctx, g, "__flush", JS_NewCFunction(p->ctx, pd_flush, "__flush", 1));
+  JS_SetPropertyStr(p->ctx, g, "__snapGet", JS_NewCFunction(p->ctx, pd_snap_get, "__snapGet", 2));
+  JS_SetPropertyStr(p->ctx, g, "__snapDrop", JS_NewCFunction(p->ctx, pd_snap_drop, "__snapDrop", 2));
+  JS_SetPropertyStr(p->ctx, g, "__snapObject", JS_NewCFunction(p->ctx, pd_snap_object, "__snapObject", 1));
   JS_SetPropertyStr(p->ctx, g, "__mark", JS_NewCFunction(p->ctx, pd_mark, "__mark", 2));
   JS_SetPropertyStr(p->ctx, g, "__wire", JS_NewCFunction(p->ctx, pd_wire, "__wire", 0));
   JS_SetPropertyStr(p->ctx, g, "__bind", JS_NewCFunction(p->ctx, pd_bind, "__bind", 1));

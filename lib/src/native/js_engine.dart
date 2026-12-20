@@ -247,6 +247,27 @@ class JsWriter {
     len += 4;
   }
 
+  /// Starts a map whose size is not known yet: [endMap] writes it.
+  int startMap() {
+    need(5);
+    _b[len++] = _tMap;
+    final int at = len;
+    len += 4;
+    return at;
+  }
+
+  void endMap(int at, int n) => _d.setUint32(at, n, Endian.little);
+
+  /// Starts bytes with a length in front of them: [endBlob] writes the length.
+  int startBlob() {
+    need(4);
+    final int at = len;
+    len += 4;
+    return at;
+  }
+
+  void endBlob(int at) => _d.setUint32(at, len - at - 4, Endian.little);
+
   void value(Object? v) {
     switch (v) {
       case null:
@@ -281,6 +302,8 @@ class JsWriter {
   }
 }
 
+final List<String?> _interned = List<String?>.filled(256, null);
+
 /// Reads the values that the engine writes. Strings are copied, [Uint8List] too.
 class _Reader {
   _Reader(this._b, this._codec) : _d = ByteData.sublistView(_b);
@@ -310,9 +333,26 @@ class _Reader {
 
   String _text() {
     final int n = _u32();
-    final String s = utf8.decode(Uint8List.sublistView(_b, _at, _at + n), allowMalformed: true);
+    final int from = _at;
     _at += n;
-    return s;
+    if (n > 24) return utf8.decode(Uint8List.sublistView(_b, from, _at), allowMalformed: true);
+    // Method names and keys come again and again: a small table gives the same String back.
+    int h = n;
+    for (int i = from; i < _at; i++) {
+      final int c = _b[i];
+      if (c > 0x7f) return utf8.decode(Uint8List.sublistView(_b, from, _at), allowMalformed: true);
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    final int slot = h & 255;
+    final String? known = _interned[slot];
+    if (known != null && known.length == n) {
+      int i = 0;
+      while (i < n && known.codeUnitAt(i) == _b[from + i]) {
+        i++;
+      }
+      if (i == n) return known;
+    }
+    return _interned[slot] = String.fromCharCodes(_b, from, _at);
   }
 
   Object? value() {
@@ -418,8 +458,13 @@ class JsEngine {
       _start(_script, (JsWriter w) => w.raw(utf8.encode(source)), (JsWriter w) => w.raw(utf8.encode(name)));
 
   /// Calls the global function [name] with one value.
-  FutureOr<Object?> call(String name, [Object? arg]) =>
-      _start(_call, (JsWriter w) => w.raw(utf8.encode(name)), arg == null ? null : (JsWriter w) => w.value(arg));
+  FutureOr<Object?> call(String name, [Object? arg]) {
+    // (a script calls the same few functions, so their names are encoded once)
+    final Uint8List n = _names[name] ??= Uint8List.fromList(utf8.encode(name));
+    return _start(_call, (JsWriter w) => w.raw(n), arg == null ? null : (JsWriter w) => w.value(arg));
+  }
+
+  final Map<String, Uint8List> _names = <String, Uint8List>{};
 
   /// A writer that nobody else is using. The values that the host sends can ask for more values.
   JsWriter _writer() {

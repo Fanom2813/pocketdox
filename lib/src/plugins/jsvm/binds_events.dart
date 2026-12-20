@@ -252,12 +252,13 @@ final List<HostType<Object>> eventTypes = <HostType<Object>>[
   _event<CollectionEvent>('CollectionEvent', {..._collection(), ..._type((e) => e.type, (e, v) => e.type = v)}),
   _event<RecordEnrichEvent>('RecordEnrichEvent', {
     ..._record(),
-    'requestInfo': ((e) => e.requestInfo, (e, a) => e.requestInfo = a.of<RequestInfo>(0)),
+    // (scripts rarely read it, so it does not go with every event)
+    '~requestInfo': ((e) => e.requestInfo, (e, a) => e.requestInfo = a.of<RequestInfo>(0)),
   }),
   HostType<AppEvent>(
     'AppEvent',
     parent: 'Event',
-    props: {'app': ((e) => e.app, (e, a) => e.app = a.of<BaseApp>(0))},
+    props: {'~app': ((e) => e.app, (e, a) => e.app = a.of<BaseApp>(0))},
   ),
 
   // ---- request events
@@ -393,7 +394,7 @@ final List<HostType<Object>> eventTypes = <HostType<Object>>[
     'RequestEvent',
     parent: 'RouterEvent',
     props: {
-      'app': ((e) => e.app, (e, a) => e.app = a.of<BaseApp>(0)),
+      '~app': ((e) => e.app, (e, a) => e.app = a.of<BaseApp>(0)),
       'auth': ((e) => e.auth, (e, a) => e.auth = a.opt<Record>(0)),
     },
     pure: {'realIP': (e, a) => e.realIP(), 'hasSuperuserAuth': (e, a) => e.hasSuperuserAuth()},
