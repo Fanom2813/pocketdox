@@ -39,7 +39,28 @@ Two things are not as in a usual Dox app:
 - **The routes go through the router of PocketBase first** (`lib/src/tools/router`). Hooks can add routes, and add or
   remove the middlewares of each one, also while the server runs. Dox still finds the route of every request.
 
-There is no Dox ORM. The collections, and so the tables, change while the program runs.
+## What comes from Dox, and what does not
+
+Dox does the work where the answer to the client stays the one of PocketBase.
+
+| Part | Done by |
+|---|---|
+| Server, route matching, providers, error handler, test client, isolate bus | Dox |
+| bcrypt, background work (`Dox().compute`), AES-GCM, JSON writing (`JsonWritable`) | Dox |
+| Email | `dox_mailer`, behind the mailer classes of PocketBase (`lib/src/tools/mailer`) |
+| S3 | The signature is from `dox_storage`, the rest is our own |
+
+These are our own, for a reason:
+
+- **Storage**: `dox_storage` can only write a content type and a visibility. PocketBase also keeps the original file name
+  and an MD5 with each file, and its `.attrs` files in `pb_data` must stay readable.
+- **Validation**: the codes, messages and JSON of the errors are part of the API. Dox answers 422 in another format.
+- **Cron**: scripts add and remove jobs while the server runs, and the API lists and starts them. `dox_scheduler` has a
+  fixed list of tasks.
+- **Dependency injection**: the container of Dox has the `BaseApp`, but controllers are static and take the app from
+  `e.app`. A hook or a transaction can give the event another app, which an injected one would miss.
+- **Database**: there is no Dox ORM. The collections, and so the tables, change while the program runs.
+- **Filters, login tokens, realtime and the JavaScript engine**: clients and `pb_hooks` depend on how they work.
 
 ## In your own Dox app
 
