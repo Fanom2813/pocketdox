@@ -1,4 +1,6 @@
 // Ported from: core/collection_record_table_sync.go
+import 'dart:async';
+
 import '../tools/dbutils/dbutils.dart';
 import '../tools/security/security.dart';
 import '../tools/validation/validation.dart' show ValidationError, ValidationErrors;
@@ -101,7 +103,7 @@ extension AppTableSync on BaseApp {
   }
 }
 
-Future<void> _wrap(String action, Field field, dynamic Function() run) async {
+Future<void> _wrap(String action, Field field, FutureOr<int> Function() run) async {
   try {
     await run();
   } on Exception catch (e) {
@@ -109,14 +111,12 @@ Future<void> _wrap(String action, Field field, dynamic Function() run) async {
   }
 }
 
-bool _isMultiple(Field? f) => f is MultiValuer && (f! as MultiValuer).isMultiple();
-
 Future<void> _normalizeSingleVsMultipleFieldChanges(App txApp, Collection newCollection, Collection old) async {
   for (final Field newField in newCollection.fields) {
     // allow to continue even if there is no old field for the cases
     // when a new field is added and there are already inserted data
-    final bool isNewMultiple = _isMultiple(newField);
-    if (_isMultiple(old.fields.getById(newField.id)) == isNewMultiple) continue; // no change
+    final bool isNewMultiple = isMultipleField(newField);
+    if (isMultipleField(old.fields.getById(newField.id)) == isNewMultiple) continue; // no change
 
     // -------------------------------------------------------
     // update the field column definition

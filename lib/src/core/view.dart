@@ -178,7 +178,7 @@ extension AppViews on BaseApp {
     final Field original = qf.original!;
     final String name = columnify(original.name);
     final SelectQuery q = recordQuery(qf.collection).limit(1);
-    if (original is MultiValuer && (original as MultiValuer).isMultiple()) {
+    if (isMultipleField(original)) {
       q.innerJoin('${jsonEach(name)} as {{_je_file}}', hashExp(<String, Object?>{'_je_file.value': filename}));
     } else {
       q.andWhere(hashExp(<String, Object?>{name: filename}));

@@ -17,12 +17,13 @@ class RecordShape {
     for (int i = 0; i < fields.length; i++) {
       final Field f = fields[i];
       indexes.putIfAbsent(f.name, () => i);
-      if (f is RecordInterceptor) interceptors.add(f as RecordInterceptor);
-      if (f is GetterFinder) getterFinders.add(f as GetterFinder);
+      if (f case final RecordInterceptor i) interceptors.add(i);
+      if (f case final GetterFinder g) getterFinders.add(g);
       if (f is SetterFinder) setterFinders.add(f);
     }
     getters = <GetterFunc?>[
-      for (final Field f in fields) f is GetterFinder ? (f as GetterFinder).findGetter(f.name) : null,
+      for (final Field f in fields)
+        if (f case final GetterFinder g) g.findGetter(f.name) else null,
     ];
     idIndex = indexes[fieldNameId] ?? -1;
     export = <ExportItem>[

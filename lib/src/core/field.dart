@@ -219,6 +219,12 @@ abstract interface class MultiValuer {
   bool isMultiple();
 }
 
+/// Whether [field] can have several values.
+bool isMultipleField(Field? field) => switch (field) {
+  final MultiValuer f => f.isMultiple(),
+  _ => false,
+};
+
 /// RecordInterceptor defines a field interface for reacting to various
 /// Record related operations (create, delete, validate, etc.).
 abstract interface class RecordInterceptor {

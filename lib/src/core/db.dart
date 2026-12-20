@@ -133,8 +133,8 @@ extension AppDb on BaseApp {
 
   /// Validate triggers the onModelValidate hook for the specified model.
   Future<void> validate(Model model) async {
-    if (model is PreValidator) {
-      await (model as PreValidator).preValidate(this);
+    if (model case final PreValidator m) {
+      await m.preValidate(this);
     }
     final ModelEvent event = ModelEvent()
       ..app = this

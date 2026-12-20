@@ -223,7 +223,7 @@ class FieldRunner {
   }
 
   MultiValuer _multiValuer(Field field) {
-    if (field is MultiValuer) return field as MultiValuer;
+    if (field case final MultiValuer f) return f;
     throw AppError('field "${field.name}" doesn\'t support multivalue operations');
   }
 
@@ -490,7 +490,7 @@ class FieldRunner {
       final String je = jeAlias(_alias);
       resolver.registerJoin(jsonEach(column), je);
       final ResolverResult result = ResolverResult(identifier: '[[$je.value]]');
-      if ((field as MultiValuer).isMultiple()) _withMultiMatch = true;
+      if (isMultipleField(field)) _withMultiMatch = true;
       if (_withMultiMatch) {
         final String je2 = jeAlias(_mmAlias);
         _mm.joins.add(Join(tableName: jsonEach(column2), tableAlias: je2));

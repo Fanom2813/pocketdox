@@ -369,7 +369,7 @@ final List<HostType<Object>> _types = <HostType<Object>>[
       'getHidden': (f, a) => f.hidden,
       'columnType': (f, a) => f.columnType(a.of<BaseApp>(0)),
       'prepareValue': (f, a) => f.prepareValue(a.of<Record>(0), a[1]),
-      'isMultiple': (f, a) => f is MultiValuer && (f as MultiValuer).isMultiple(),
+      'isMultiple': (f, a) => isMultipleField(f),
     },
     methods: {
       'setId': (f, a) => f.id = a.str(0),
