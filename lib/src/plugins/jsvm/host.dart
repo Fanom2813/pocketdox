@@ -8,11 +8,13 @@ import 'dart:typed_data';
 
 import '../../core/base.dart';
 import '../../core/errors.dart';
+import '../../core/record_model.dart';
 import '../../native/js_engine.dart';
 import '../../tools/cast.dart';
 import '../../tools/hook/hook.dart';
 import '../../tools/security/security.dart';
 import '../../tools/types/types.dart';
+import 'binds.dart' show recordSnapshot;
 import 'js.g.dart';
 
 typedef Getter<T> = Object? Function(T o);
@@ -574,6 +576,8 @@ class ScriptHost {
       return _lastId;
     }();
     if (o is Function) return _marker('f', <String, Object?>{'i': id});
+    // a record comes with its plain values, so that reading them needs no call
+    if (o is Record) return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name, 's': recordSnapshot(o)});
     return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name});
   }
 
