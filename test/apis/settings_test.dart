@@ -3,6 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
+import 'package:pocketdox/src/core/settings_model.dart';
 import 'dart:convert';
 
 import 'package:test/test.dart';
@@ -47,7 +48,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onSettingsListRequest().bindFunc((SettingsListRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -70,7 +71,7 @@ void main() {
   });
 
   group('SettingsSet', () {
-    final validData = '{\n\t\t"meta":{"appName":"update_test"},\n\t\t"smtp":{"password": "new_smtp_password"},\n\t\t"s3":{"secret": "new_s3_secret"},\n\t\t"backups":{"s3":{"secret":"new_backups_s3_secret"}}\n\t}';
+    final String validData = '{\n\t\t"meta":{"appName":"update_test"},\n\t\t"smtp":{"password": "new_smtp_password"},\n\t\t"s3":{"secret": "new_s3_secret"},\n\t\t"backups":{"s3":{"secret":"new_backups_s3_secret"}}\n\t}';
 
     final List<ApiScenario> scenarios = <ApiScenario>[
       ApiScenario(
@@ -119,7 +120,7 @@ void main() {
         body: validData,
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final settings = app.settings();
+				final Settings settings = app.settings();
 
 
 				final Map<String, (String, String)> secrets = <String, (String, String)>{
@@ -147,7 +148,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onSettingsUpdateRequest().bindFunc((SettingsUpdateRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

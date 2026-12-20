@@ -49,7 +49,7 @@ if (ip != '127.0.0.2') {
 				});
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				if (app.subscriptionsBroker().clients().length != 0) {
+				if (app.subscriptionsBroker().clients().isNotEmpty) {
 					fail('Expected the subscribers to be removed after connection close, found ${app.subscriptionsBroker().clients().length}');
 				}
 			},
@@ -70,7 +70,7 @@ if (ip != '127.0.0.2') {
 				});
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				if (app.subscriptionsBroker().clients().length != 0) {
+				if (app.subscriptionsBroker().clients().isNotEmpty) {
 					fail('Expected the subscribers to be removed after connection close, found ${app.subscriptionsBroker().clients().length}');
 				}
 			},
@@ -88,7 +88,7 @@ if (ip != '127.0.0.2') {
 				});
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				if (app.subscriptionsBroker().clients().length != 0) {
+				if (app.subscriptionsBroker().clients().isNotEmpty) {
 					fail('Expected the subscribers to be removed after connection close, found ${app.subscriptionsBroker().clients().length}');
 				}
 			},
@@ -136,12 +136,12 @@ if (ip != '127.0.0.2') {
         name: 'existing client with invalid subscriptions limit',
         method: 'POST',
         url: '/api/realtime',
-        body: '{\n\t\t\t\t"clientId": "' + client.id() + '",\n\t\t\t\t"subscriptions": [' + invalidSubscriptionsLimit.join(',') + ']\n\t\t\t}',
+        body: '{\n\t\t\t\t"clientId": "${client.id()}",\n\t\t\t\t"subscriptions": [${invalidSubscriptionsLimit.join(',')}]\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.subscriptionsBroker().register(client);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				resetClient();
+				await resetClient();
 			},
         expectedStatus: 400,
         expectedContent: <String>['"data":{', '"subscriptions":{"code":"validation_length_too_long"'],
@@ -151,7 +151,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client with valid subscriptions limit',
         method: 'POST',
         url: '/api/realtime',
-        body: '{\n\t\t\t\t"clientId": "' + client.id() + '",\n\t\t\t\t"subscriptions": [' + validSubscriptionsLimit.join(',') + ']\n\t\t\t}',
+        body: '{\n\t\t\t\t"clientId": "${client.id()}",\n\t\t\t\t"subscriptions": [${validSubscriptionsLimit.join(',')}]\n\t\t\t}',
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
@@ -174,12 +174,12 @@ if (ip != '127.0.0.2') {
         name: 'existing client with invalid topic length',
         method: 'POST',
         url: '/api/realtime',
-        body: '{\n\t\t\t\t"clientId": "' + client.id() + '",\n\t\t\t\t"subscriptions": ["abc", "' + ('a' * (2501)) + '"]\n\t\t\t}',
+        body: '{\n\t\t\t\t"clientId": "${client.id()}",\n\t\t\t\t"subscriptions": ["abc", "${'a' * (2501)}"]\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.subscriptionsBroker().register(client);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				resetClient();
+				await resetClient();
 			},
         expectedStatus: 400,
         expectedContent: <String>['"data":{', '"subscriptions":{"1":{"code":"validation_length_too_long"'],
@@ -189,7 +189,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client with different IP',
         method: 'POST',
         url: '/api/realtime',
-        body: '{\n\t\t\t\t"clientId":"' + client.id() + '",\n\t\t\t\t"subscriptions":["test"]\n\t\t\t}',
+        body: '{\n\t\t\t\t"clientId":"${client.id()}",\n\t\t\t\t"subscriptions":["test"]\n\t\t\t}',
         headers: <String, String>{'x-test-ip': '127.0.0.2'},
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
@@ -204,7 +204,7 @@ if (ip != '127.0.0.2') {
         afterTestFunc: (TestApp app, TestResponse res) async {
 				addTearDown(resetClient);
 
-				final subscriptions = client.subscriptions();
+				final Map<String, SubscriptionOptions> subscriptions = client.subscriptions();
 				if (!subscriptions.containsKey('test') || subscriptions.length > 1) {
 					fail('Expected to find only subscription \'test\', got $subscriptions');
 				}
@@ -214,7 +214,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client with valid topic length',
         method: 'POST',
         url: '/api/realtime',
-        body: '{\n\t\t\t\t"clientId": "' + client.id() + '",\n\t\t\t\t"subscriptions": ["abc", "' + ('a' * (2500)) + '"]\n\t\t\t}',
+        body: '{\n\t\t\t\t"clientId": "${client.id()}",\n\t\t\t\t"subscriptions": ["abc", "${'a' * (2500)}"]\n\t\t\t}',
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
@@ -237,7 +237,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client - empty subscriptions',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":[]}',
+        body: '{"clientId":"${client.id()}","subscriptions":[]}',
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
@@ -247,7 +247,7 @@ if (ip != '127.0.0.2') {
         afterTestFunc: (TestApp app, TestResponse res) async {
 				addTearDown(resetClient);
 
-				if (client.subscriptions().length != 0) {
+				if (client.subscriptions().isNotEmpty) {
 					fail('Expected no subscriptions, got ${client.subscriptions().length}');
 				}
 			},
@@ -256,7 +256,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client - 2 new subscriptions',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
@@ -266,12 +266,12 @@ if (ip != '127.0.0.2') {
         afterTestFunc: (TestApp app, TestResponse res) async {
 				addTearDown(resetClient);
 
-				final expectedSubs = <String>['test1', 'test2'];
+				final List<String> expectedSubs = <String>['test1', 'test2'];
 				if (expectedSubs.length != client.subscriptions().length) {
 					fail('Expected subscriptions $expectedSubs, got ${client.subscriptions()}');
 				}
 
-				for (final s in expectedSubs) {
+				for (final String s in expectedSubs) {
 					if (!client.hasSubscription(s)) {
 						fail('Cannot find $s subscription in ${client.subscriptions()}');
 					}
@@ -282,7 +282,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client - guest -> authorized superuser',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
@@ -302,7 +302,7 @@ if (ip != '127.0.0.2') {
         name: 'existing client - guest -> authorized regular auth record',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
@@ -322,13 +322,13 @@ if (ip != '127.0.0.2') {
         name: 'existing client - same auth',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRealtimeSubscribeRequest': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				client.set(realtimeClientAuthKey, user);
@@ -348,12 +348,12 @@ if (ip != '127.0.0.2') {
         name: 'existing client - mismatched auth',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         expectedStatus: 403,
         expectedContent: <String>['"data":{}'],
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test2@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test2@example.com');
 
 
 				client.set(realtimeClientAuthKey, user);
@@ -373,11 +373,11 @@ if (ip != '127.0.0.2') {
         name: 'existing client - unauthorized client',
         method: 'POST',
         url: '/api/realtime',
-        body: '{"clientId":"' + client.id() + '","subscriptions":["test1", "test2"]}',
+        body: '{"clientId":"${client.id()}","subscriptions":["test1", "test2"]}',
         expectedStatus: 403,
         expectedContent: <String>['"data":{}'],
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test2@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test2@example.com');
 
 
 				client.set(realtimeClientAuthKey, user);

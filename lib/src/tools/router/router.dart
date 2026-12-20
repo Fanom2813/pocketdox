@@ -41,7 +41,7 @@ class CompiledRoute<T extends Event> {
 ///
 /// Example:
 ///
-///	r := Router<MyEvent>()
+///	`r := Router<MyEvent>()`
 ///
 ///	// middlewares
 ///	r.bindFunc(m1)

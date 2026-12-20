@@ -3,6 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/app/services/record_auth.service.dart';
 import 'package:test/test.dart';
@@ -87,9 +88,9 @@ void main() {
         expectedEvents: <String, int>{'*': 0},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final authRecord = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record authRecord = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final resendKey = '@limitPasswordResetEmail_' + authRecord.collection().id + authRecord.id;
+				final String resendKey = '@limitPasswordResetEmail_${authRecord.collection().id}${authRecord.id}';
 				setTemporary(app, resendKey, true, const Duration(minutes: 2));
 			},
       ),
@@ -100,7 +101,7 @@ void main() {
         body: '{"email":"test@example.com"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordRequestPasswordResetRequest().bindFunc((RecordRequestPasswordResetRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

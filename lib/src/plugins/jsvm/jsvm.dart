@@ -223,7 +223,8 @@ class _Scripts {
       final Map<String, Object?> f = a.map(1);
       FutureOr<void> run(String name, List<Object?> args) {
         final FutureOr<Object?> r = (f[name]! as JsFunction).callWith(app, args);
-        return r is Future<Object?> ? r.then<void>(orThrow) : orThrow(r);
+        if (r is Future<Object?>) return r.then<void>(orThrow);
+        orThrow(r);
       }
 
       final Object? upgrade = f['upgrade'];

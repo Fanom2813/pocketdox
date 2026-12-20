@@ -3,13 +3,13 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:pocketdox/src/core/record_model_auth.dart';
 import 'package:pocketdox/src/tools/auth/auth.dart';
 import 'package:pocketdox/src/tools/auth/base_provider.dart';
 import 'package:pocketdox/src/tools/errors.dart';
@@ -61,7 +61,7 @@ void main() {
     });
     tearDownAll(() => localServer.close(force: true));
 
-    final externalImageURL = 'https://pocketbase.io/images/logo.svg';
+    final String externalImageURL = 'https://pocketbase.io/images/logo.svg';
 
     final List<ApiScenario> scenarios = <ApiScenario>[
       ApiScenario(
@@ -109,7 +109,7 @@ void main() {
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"name": "test_new"\n\t\t\t\t}\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6Im9hcDY0MGNvdDR5cnUycyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.GfJo6EHIobgas_AXt-M-tj5IoQendPnrkMSe9ExuSEY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -130,7 +130,7 @@ void main() {
 				await app.save(user.collection());
 
 
-				final ea = newExternalAuth(app);
+				final ExternalAuth ea = newExternalAuth(app);
 				ea.setCollectionRef(user.collection().id);
 				ea.setRecordRef(user.id);
 				ea.setProvider('test');
@@ -139,9 +139,9 @@ void main() {
 
 
 
-				var hasAtLeastOneOtherEA = false;
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
-				for (final rel in externalAuths) {
+				bool hasAtLeastOneOtherEA = false;
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
+				for (final ExternalAuth rel in externalAuths) {
 					if (rel.id != ea.id) {
 						hasAtLeastOneOtherEA = true;
 						break;
@@ -153,7 +153,7 @@ void main() {
 
 
 				app.onRecordAuthRequest().bindFunc((RecordAuthRequestEvent e) async {
-					final info = e.requestInfo();
+					final RequestInfo info = e.requestInfo();
 
 
 					if (info.context != requestInfoContextOAuth2) {
@@ -168,11 +168,11 @@ void main() {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 3, 'OnModelDeleteExecute': 3, 'OnModelAfterDeleteSuccess': 3, 'OnRecordDelete': 3, 'OnRecordDeleteExecute': 3, 'OnRecordAfterDeleteSuccess': 3, 'OnModelValidate': 3, 'OnRecordValidate': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				{
-final Object? name = user.getString('name');
+final Object name = user.getString('name');
 if (name != 'test1') {
 					fail('Expected name to not change, got $name');
 				}}
@@ -181,33 +181,33 @@ if (name != 'test1') {
 					fail('Expected password ${'1234567890'} to be changed');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 				if (externalAuths.length != 1) {
 					fail('Expected only 1 external auth to remain, got ${externalAuths.length}');
 				}
 				{
-final Object? provider = externalAuths[0].provider();
+final Object provider = externalAuths[0].provider();
 if (provider != 'test') {
 					fail('Expected ${'test'} external auth, got $provider');
 				}}
 				{
-final Object? providerId = externalAuths[0].providerId();
+final Object providerId = externalAuths[0].providerId();
 if (providerId != 'test_id') {
 					fail('Expected ${'test_id'} providerId, got $providerId');
 				}}
 				{
-final Object? recordRef = externalAuths[0].recordRef();
+final Object recordRef = externalAuths[0].recordRef();
 if (recordRef != user.id) {
 					fail('Expected ${user.id} recordRef, got $recordRef');
 				}}
 				{
-final Object? collectionRef = externalAuths[0].collectionRef();
+final Object collectionRef = externalAuths[0].collectionRef();
 if (collectionRef != user.collection().id) {
 					fail('Expected ${user.collection().id} collectionRef, got $collectionRef');
 				}}
@@ -219,7 +219,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test2@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test2@example.com');
 
 
 				if (!user.verified()) {
@@ -240,7 +240,7 @@ if (collectionRef != user.collection().id) {
 				await app.save(user.collection());
 
 
-				final ea = newExternalAuth(app);
+				final ExternalAuth ea = newExternalAuth(app);
 				ea.setCollectionRef(user.collection().id);
 				ea.setRecordRef(user.id);
 				ea.setProvider('test');
@@ -252,14 +252,14 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test2@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test2@example.com');
 
 
 				if (!await user.validatePassword('1234567890')) {
 					fail('Expected old password ${'1234567890'} to remain valid');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
@@ -271,7 +271,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -285,9 +285,9 @@ if (collectionRef != user.collection().id) {
 
 
 
-				var hasAtLeastOneOtherEA = false;
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
-				for (final rel in externalAuths) {
+				bool hasAtLeastOneOtherEA = false;
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
+				for (final ExternalAuth rel in externalAuths) {
 					if (rel.provider() != 'test') {
 						hasAtLeastOneOtherEA = true;
 						break;
@@ -310,40 +310,40 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2, 'OnModelValidate': 3, 'OnRecordValidate': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (await user.validatePassword('1234567890')) {
 					fail('Expected password ${'1234567890'} to be changed');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 				if (externalAuths.length != 1) {
 					fail('Expected only 1 external auth to remain, got ${externalAuths.length}');
 				}
 				{
-final Object? provider = externalAuths[0].provider();
+final Object provider = externalAuths[0].provider();
 if (provider != 'test') {
 					fail('Expected ${'test'} external auth, got $provider');
 				}}
 				{
-final Object? providerId = externalAuths[0].providerId();
+final Object providerId = externalAuths[0].providerId();
 if (providerId != 'test_id') {
 					fail('Expected ${'test_id'} providerId, got $providerId');
 				}}
 				{
-final Object? recordRef = externalAuths[0].recordRef();
+final Object recordRef = externalAuths[0].recordRef();
 if (recordRef != user.id) {
 					fail('Expected ${user.id} recordRef, got $recordRef');
 				}}
 				{
-final Object? collectionRef = externalAuths[0].collectionRef();
+final Object collectionRef = externalAuths[0].collectionRef();
 if (collectionRef != user.collection().id) {
 					fail('Expected ${user.collection().id} collectionRef, got $collectionRef');
 				}}
@@ -355,7 +355,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test3@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test3@example.com');
 
 
 				if (!user.verified()) {
@@ -370,9 +370,9 @@ if (collectionRef != user.collection().id) {
 
 				providers['test'] = () => OAuth2MockProvider(authUser: AuthUser(id: 'test_id', email: 'test3@example.com'), token: Token(accessToken: 'abc'));
 
-				var hasAtLeastOneOtherEA = false;
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
-				for (final rel in externalAuths) {
+				bool hasAtLeastOneOtherEA = false;
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
+				for (final ExternalAuth rel in externalAuths) {
 					if (rel.provider() != 'test') {
 						hasAtLeastOneOtherEA = true;
 						break;
@@ -393,24 +393,24 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelValidate': 2, 'OnRecordValidate': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test3@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test3@example.com');
 
 
 				if (!await user.validatePassword('1234567890')) {
 					fail('Expected old password ${'1234567890'} to remain valid');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
 
-				var hasTestEA = false;
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				bool hasTestEA = false;
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 				if (externalAuths.length <= 1) {
 					fail('Expected to have 2+ ExternalAuth records, got ${externalAuths.length}');
 				}
-				for (final rel in externalAuths) {
+				for (final ExternalAuth rel in externalAuths) {
 					if (rel.provider() == 'test') {
 						hasTestEA = true;
 						break;
@@ -428,7 +428,7 @@ if (collectionRef != user.collection().id) {
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -453,14 +453,14 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2, 'OnModelValidate': 2, 'OnRecordValidate': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!await user.validatePassword('1234567890')) {
 					fail('Expected old password ${'1234567890'} to remain valid');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
@@ -473,7 +473,7 @@ if (collectionRef != user.collection().id) {
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -485,7 +485,7 @@ if (collectionRef != user.collection().id) {
 					fail('Expected password ${'1234567890'} to be valid');
 				}
 
-				final oldTokenKey = user.tokenKey();
+				final String oldTokenKey = user.tokenKey();
 
 
 				user.setEmail('');
@@ -509,14 +509,14 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2, 'OnModelValidate': 3, 'OnRecordValidate': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test_oauth2@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test_oauth2@example.com');
 
 
 				if (!await user.validatePassword('1234567890')) {
 					fail('Expected old password ${'1234567890'} to remain valid');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
@@ -529,7 +529,7 @@ if (collectionRef != user.collection().id) {
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -554,14 +554,14 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateSuccess': 2, 'OnRecordCreate': 2, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateSuccess': 2, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2, 'OnModelValidate': 3, 'OnRecordValidate': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!await user.validatePassword('1234567890')) {
 					fail('Expected old password ${'1234567890'} to remain valid');
 				}
 
-				final devices = app.findAllAuthOriginsByRecord(user);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(user);
 				if (devices.length != 1) {
 					fail('Expected only 1 auth origin to be created, got ${devices.length}');
 				}
@@ -573,7 +573,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -595,7 +595,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"verified": true,\n\t\t\t\t\t"email": "invalid",\n\t\t\t\t\t"rel": "invalid",\n\t\t\t\t\t"file": "invalid"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -617,7 +617,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"email": "invalid",\n\t\t\t\t\t"rel": "invalid",\n\t\t\t\t\t"file": "invalid"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -638,7 +638,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"email": "",\n\t\t\t\t\t"emailVisibility": true,\n\t\t\t\t\t"password": "1234567890",\n\t\t\t\t\t"passwordConfirm": "1234567890",\n\t\t\t\t\t"name": "test_name",\n\t\t\t\t\t"username": "test_username",\n\t\t\t\t\t"rel": "0yxhwia2amd8gec"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -654,7 +654,7 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordCreateRequest': 1, 'OnRecordEnrich': 2, 'OnModelCreate': 3, 'OnModelCreateExecute': 3, 'OnModelAfterCreateSuccess': 3, 'OnRecordCreate': 3, 'OnRecordCreateExecute': 3, 'OnRecordAfterCreateSuccess': 3, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 4, 'OnRecordValidate': 4},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findFirstRecordByData('users', 'username', 'test_username');
+				final Record user = app.findFirstRecordByData('users', 'username', 'test_username');
 
 
 				if (!await user.validatePassword('1234567890')) {
@@ -668,7 +668,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"email": "test_create@example.com",\n\t\t\t\t\t"emailVisibility": true,\n\t\t\t\t\t"password": "1234567890",\n\t\t\t\t\t"passwordConfirm": "1234567890",\n\t\t\t\t\t"name": "test_name",\n\t\t\t\t\t"username": "test_username",\n\t\t\t\t\t"rel": "0yxhwia2amd8gec"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -684,7 +684,7 @@ if (collectionRef != user.collection().id) {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOAuth2Request': 1, 'OnRecordAuthRequest': 1, 'OnRecordCreateRequest': 1, 'OnRecordEnrich': 2, 'OnModelCreate': 3, 'OnModelCreateExecute': 3, 'OnModelAfterCreateSuccess': 3, 'OnRecordCreate': 3, 'OnRecordCreateExecute': 3, 'OnRecordAfterCreateSuccess': 3, 'OnModelValidate': 3, 'OnRecordValidate': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findFirstRecordByData('users', 'username', 'test_username');
+				final Record user = app.findFirstRecordByData('users', 'username', 'test_username');
 
 
 				if (!await user.validatePassword('1234567890')) {
@@ -698,7 +698,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"name": "test_name",\n\t\t\t\t\t"emailVisibility": true,\n\t\t\t\t\t"rel": "0yxhwia2amd8gec"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -721,11 +721,11 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com",\n\t\t\t\t"createData": {\n\t\t\t\t\t"name": "test_name",\n\t\t\t\t\t"emailVisibility": true,\n\t\t\t\t\t"rel": "0yxhwia2amd8gec"\n\t\t\t\t}\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
-				providers['test'] = () => OAuth2MockProvider(authUser: AuthUser(id: 'oauth2_id', email: 'oauth2@example.com', username: 'oauth2_username', avatarURL: localServerUrl + '/oauth2_avatar.png'), token: Token(accessToken: 'abc'));
+				providers['test'] = () => OAuth2MockProvider(authUser: AuthUser(id: 'oauth2_id', email: 'oauth2@example.com', username: 'oauth2_username', avatarURL: '$localServerUrl/oauth2_avatar.png'), token: Token(accessToken: 'abc'));
 
 				usersCol.mfa.enabled = false;
 				usersCol.oauth2.enabled = true;
@@ -744,7 +744,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -767,11 +767,11 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
-				providers['test'] = () => OAuth2MockProvider(authUser: AuthUser(id: 'oauth2_id', email: 'oauth2@example.com', username: 'tESt2_username', name: 'oauth2_name', avatarURL: localServerUrl + '/oauth2_avatar.png'), token: Token(accessToken: 'abc'));
+				providers['test'] = () => OAuth2MockProvider(authUser: AuthUser(id: 'oauth2_id', email: 'oauth2@example.com', username: 'tESt2_username', name: 'oauth2_name', avatarURL: '$localServerUrl/oauth2_avatar.png'), token: Token(accessToken: 'abc'));
 
 				usersCol.mfa.enabled = false;
 				usersCol.oauth2.enabled = true;
@@ -790,7 +790,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -821,7 +821,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 
@@ -844,7 +844,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"123",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
@@ -856,7 +856,7 @@ if (collectionRef != user.collection().id) {
 				await app.save(user.collection());
 
 
-				final ea = newExternalAuth(app);
+				final ExternalAuth ea = newExternalAuth(app);
 				ea.setCollectionRef(user.collection().id);
 				ea.setRecordRef(user.id);
 				ea.setProvider('test');
@@ -864,7 +864,7 @@ if (collectionRef != user.collection().id) {
 				await app.save(ea);
 
 				app.onRecordAuthWithOAuth2Request().bindFunc((RecordAuthWithOAuth2RequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -885,7 +885,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "apple",\n\t\t\t\t"code":"test_code",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final users = app.findCollectionByNameOrId('users');
+				final Collection users = app.findCollectionByNameOrId('users');
 
 
 
@@ -913,7 +913,7 @@ if (collectionRef != user.collection().id) {
         url: '/api/collections/users/auth-with-oauth2',
         body: '{\n\t\t\t\t"provider": "test",\n\t\t\t\t"code":"test_code",\n\t\t\t\t"redirectURL": "https://example.com"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final users = app.findCollectionByNameOrId('users');
+				final Collection users = app.findCollectionByNameOrId('users');
 
 
 

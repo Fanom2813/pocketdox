@@ -3,7 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/record_model_auth.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:test/test.dart';
 
@@ -75,7 +75,7 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmVerificationRequest': 1, 'OnModelUpdate': 1, 'OnModelValidate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordValidate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -83,14 +83,14 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length == 0) {
+				if (externalAuths.isEmpty) {
 					fail('Expected at least one external auths');
 				}
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!user.verified()) {
@@ -98,9 +98,9 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected all external auths to be cleared, found ${externalAuths.length}');
 				}
 			},
@@ -113,7 +113,7 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmVerificationRequest': 1, 'OnModelUpdate': 1, 'OnModelValidate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordValidate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				user.collection().passwordAuth.enabled = false;
@@ -128,14 +128,14 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length == 0) {
+				if (externalAuths.isEmpty) {
 					fail('Expected at least one external auths');
 				}
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!user.verified()) {
@@ -147,9 +147,9 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected all external auths to be cleared, found ${externalAuths.length}');
 				}
 			},
@@ -178,7 +178,7 @@ void main() {
         body: '{\n\t\t\t\t"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsImV4cCI6MjUyNDYwNDQ2MSwidHlwZSI6InZlcmlmaWNhdGlvbiIsImNvbGxlY3Rpb25JZCI6Il9wYl91c2Vyc19hdXRoXyIsImVtYWlsIjoidGVzdEBleGFtcGxlLmNvbSJ9.SetHpu2H-x-q4TIUz-xiQjwi7MNwLCLvSs4O0hUSp0E"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordConfirmVerificationRequest().bindFunc((RecordConfirmVerificationRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

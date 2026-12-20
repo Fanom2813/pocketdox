@@ -38,7 +38,7 @@ void main() {
         url: '/api/collections',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
-        expectedContent: <String>['"page":1', '"perPage":30', '"totalItems":16', '"items":[{', '"name":"' + collectionNameSuperusers + '"', '"name":"' + collectionNameAuthOrigins + '"', '"name":"' + collectionNameExternalAuths + '"', '"name":"' + collectionNameMFAs + '"', '"name":"' + collectionNameOTPs + '"', '"name":"users"', '"name":"nologin"', '"name":"clients"', '"name":"demo1"', '"name":"demo2"', '"name":"demo3"', '"name":"demo4"', '"name":"demo5"', '"name":"numeric_id_view"', '"name":"view1"', '"name":"view2"', '"type":"auth"', '"type":"base"', '"type":"view"'],
+        expectedContent: <String>['"page":1', '"perPage":30', '"totalItems":16', '"items":[{', '"name":"$collectionNameSuperusers"', '"name":"$collectionNameAuthOrigins"', '"name":"$collectionNameExternalAuths"', '"name":"$collectionNameMFAs"', '"name":"$collectionNameOTPs"', '"name":"users"', '"name":"nologin"', '"name":"clients"', '"name":"demo1"', '"name":"demo2"', '"name":"demo3"', '"name":"demo4"', '"name":"demo5"', '"name":"numeric_id_view"', '"name":"view1"', '"name":"view2"', '"type":"auth"', '"type":"base"', '"type":"view"'],
         expectedEvents: <String, int>{'*': 0, 'OnCollectionsListRequest': 1},
       ),
       ApiScenario(
@@ -47,7 +47,7 @@ void main() {
         url: '/api/collections?page=2&perPage=2&sort=-created',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
-        expectedContent: <String>['"page":2', '"perPage":2', '"totalItems":16', '"items":[{', '"name":"' + collectionNameMFAs + '"'],
+        expectedContent: <String>['"page":2', '"perPage":2', '"totalItems":16', '"items":[{', '"name":"$collectionNameMFAs"'],
         expectedEvents: <String, int>{'*': 0, 'OnCollectionsListRequest': 1},
       ),
       ApiScenario(
@@ -75,7 +75,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionsListRequest().bindFunc((CollectionsListRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -150,7 +150,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionViewRequest().bindFunc((CollectionRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -237,7 +237,7 @@ void main() {
       ApiScenario(
         name: 'authorized as superuser + trying to delete a system collection',
         method: 'DELETE',
-        url: '/api/collections/' + collectionNameMFAs,
+        url: '/api/collections/$collectionNameMFAs',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 400,
         expectedContent: <String>['"data":{}'],
@@ -267,7 +267,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionDeleteRequest().bindFunc((CollectionRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -389,7 +389,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionCreateRequest().bindFunc((CollectionRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -418,7 +418,7 @@ void main() {
         name: 'creating view collection',
         method: 'POST',
         url: '/api/collections',
-        body: '{\n\t\t\t\t"name":"new",\n\t\t\t\t"type":"view",\n\t\t\t\t"fields":[{"type":"text","id":"12345789","name":"ignored!@#\$"}],\n\t\t\t\t"viewQuery": "select 1 as id from ' + collectionNameSuperusers + ' limit 1"\n\t\t\t}',
+        body: '{\n\t\t\t\t"name":"new",\n\t\t\t\t"type":"view",\n\t\t\t\t"fields":[{"type":"text","id":"12345789","name":"ignored!@#\$"}],\n\t\t\t\t"viewQuery": "select 1 as id from $collectionNameSuperusers limit 1"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
         expectedContent: <String>['"name":"new"', '"type":"view"', '"fields":[{"autogeneratePattern":"","help":"","hidden":false,"id":"text3208210256","max":0,"min":0,"name":"id","pattern":"^[a-z0-9]+\$","presentable":false,"primaryKey":true,"required":true,"system":true,"type":"text"}]'],
@@ -441,7 +441,7 @@ void main() {
         body: '{\n\t\t\t\t"name":"new",\n\t\t\t\t"type":"base",\n\t\t\t\t"fields":[\n\t\t\t\t\t{"type":"text","name":"test"}\n\t\t\t\t],\n\t\t\t\t"indexes": [\n\t\t\t\t\t"create index exist_test on new (test)"\n\t\t\t\t]\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final demo1 = app.findCollectionByNameOrId('demo1');
+				final Collection demo1 = app.findCollectionByNameOrId('demo1');
 
 				demo1.addIndex('exist_test', false, 'updated', '');
 				await app.save(demo1);
@@ -470,10 +470,10 @@ void main() {
         expectedContent: <String>['"name":"new"', '"type":"base"', '"indexes":[', 'idx_test1', 'idx_test2'],
         expectedEvents: <String, int>{'*': 0, 'OnCollectionCreateRequest': 1, 'OnCollectionCreate': 1, 'OnCollectionCreateExecute': 1, 'OnCollectionAfterCreateSuccess': 1, 'OnCollectionValidate': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnModelValidate': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final indexes = app.tableIndexes('new');
+				final Map<String, String> indexes = app.tableIndexes('new');
 
 
-				final expected = <String>['idx_test1', 'idx_test2'];
+				final List<String> expected = <String>['idx_test1', 'idx_test2'];
 				if (indexes.length != expected.length) {
 					fail('Expected ${expected.length} indexes, got ${indexes.length}\n$indexes');
 				}
@@ -538,7 +538,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionUpdateRequest().bindFunc((CollectionRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -618,23 +618,23 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final users = app.findCollectionByNameOrId('users');
+				final Collection users = app.findCollectionByNameOrId('users');
 
 
 				{
-final Object? v = users.oauth2.providers.length;
+final Object v = users.oauth2.providers.length;
 if (v != 2) {
 					fail('Expected 2 OAuth2 providers, got $v');
 				}}
 
 				{
-final Object? v = users.oauth2.providers[0].name;
+final Object v = users.oauth2.providers[0].name;
 if (v != 'gitlab') {
 					fail('Expected provider 0 to be ${'gitlab'}, got $v');
 				}}
 
 				{
-final Object? v = users.oauth2.providers[1].name;
+final Object v = users.oauth2.providers[1].name;
 if (v != 'google') {
 					fail('Expected provider 1 to be ${'google'}, got $v');
 				}}
@@ -658,7 +658,7 @@ if (v != 'google') {
         name: 'updating view collection',
         method: 'PATCH',
         url: '/api/collections/view2',
-        body: '{\n\t\t\t\t"name":"view2_update",\n\t\t\t\t"fields":[{"type":"text","id":"12345789","name":"ignored!@#\$"}],\n\t\t\t\t"viewQuery": "select 2 as id, created, updated, email from ' + collectionNameSuperusers + ' limit 1"\n\t\t\t}',
+        body: '{\n\t\t\t\t"name":"view2_update",\n\t\t\t\t"fields":[{"type":"text","id":"12345789","name":"ignored!@#\$"}],\n\t\t\t\t"viewQuery": "select 2 as id, created, updated, email from $collectionNameSuperusers limit 1"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
         expectedContent: <String>['"name":"view2_update"', '"type":"view"', '"fields":[{', '"name":"email"', '"name":"id"', '"name":"created"', '"name":"updated"'],
@@ -681,7 +681,7 @@ if (v != 'google') {
         body: '{\n\t\t\t\t"indexes": [\n\t\t\t\t\t"create index exist_test on new (test)"\n\t\t\t\t]\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final demo1 = app.findCollectionByNameOrId('demo1');
+				final Collection demo1 = app.findCollectionByNameOrId('demo1');
 
 				demo1.addIndex('exist_test', false, 'updated', '');
 				await app.save(demo1);
@@ -710,10 +710,10 @@ if (v != 'google') {
         expectedContent: <String>['"name":"demo2"', '"indexes":[', 'idx_test1', 'idx_test2'],
         expectedEvents: <String, int>{'*': 0, 'OnCollectionUpdateRequest': 1, 'OnCollectionUpdate': 1, 'OnCollectionUpdateExecute': 1, 'OnCollectionAfterUpdateSuccess': 1, 'OnCollectionValidate': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final indexes = app.tableIndexes('demo2');
+				final Map<String, String> indexes = app.tableIndexes('demo2');
 
 
-				final expected = <String>['idx_test1', 'idx_test2'];
+				final List<String> expected = <String>['idx_test1', 'idx_test2'];
 				if (indexes.length != expected.length) {
 					fail('Expected ${expected.length} indexes, got ${indexes.length}\n$indexes');
 				}
@@ -895,7 +895,7 @@ if (v != 'google') {
         name: 'query length beyond validator limit',
         method: 'POST',
         url: '/api/collections/meta/dry-run-view',
-        body: '{"query":"' + ('a' * (5001)) + '"}',
+        body: '{"query":"${'a' * (5001)}"}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 400,
         expectedContent: <String>['"data":{"query":'],
@@ -904,7 +904,7 @@ if (v != 'google') {
         name: 'query with length equal to the validator limit',
         method: 'POST',
         url: '/api/collections/meta/dry-run-view',
-        body: '{"query":"select 1 as id' + (' ' * (4986)) + '"}',
+        body: '{"query":"select 1 as id${' ' * (4986)}"}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
         expectedContent: <String>['"fields":[{', '"name":"id"', '"type":"text"', '"sample":[', '"id":"1"'],

@@ -131,10 +131,10 @@ void main() {
       ApiScenario(
         name: 'no code query param',
         method: 'GET',
-        url: '/api/oauth2-redirect?state=' + clientStubs[2]['c3']!.id(),
+        url: '/api/oauth2-redirect?state=${clientStubs[2]['c3']!.id()}',
         beforeTestFunc: beforeTestFunc(clientStubs[2], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[2]['c3']!.id(), '"code":""'],}),
+				'c3': <String>['"state":"${clientStubs[2]['c3']!.id()}', '"code":""'],}),
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -149,10 +149,10 @@ void main() {
       ApiScenario(
         name: 'error query param',
         method: 'GET',
-        url: '/api/oauth2-redirect?error=example&code=123&state=' + clientStubs[3]['c3']!.id(),
+        url: '/api/oauth2-redirect?error=example&code=123&state=${clientStubs[3]['c3']!.id()}',
         beforeTestFunc: beforeTestFunc(clientStubs[3], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[3]['c3']!.id(), '"code":"123"', '"error":"example"'],}),
+				'c3': <String>['"state":"${clientStubs[3]['c3']!.id()}', '"code":"123"', '"error":"example"'],}),
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -167,7 +167,7 @@ void main() {
       ApiScenario(
         name: 'discarded client with @oauth2 subscription',
         method: 'GET',
-        url: '/api/oauth2-redirect?code=123&state=' + clientStubs[4]['c5']!.id(),
+        url: '/api/oauth2-redirect?code=123&state=${clientStubs[4]['c5']!.id()}',
         beforeTestFunc: beforeTestFunc(clientStubs[4], null),
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
@@ -179,7 +179,7 @@ void main() {
       ApiScenario(
         name: 'client without @oauth2 subscription',
         method: 'GET',
-        url: '/api/oauth2-redirect?code=123&state=' + clientStubs[5]['c4']!.id(),
+        url: '/api/oauth2-redirect?code=123&state=${clientStubs[5]['c4']!.id()}',
         beforeTestFunc: beforeTestFunc(clientStubs[5], null),
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
@@ -190,10 +190,10 @@ void main() {
       ApiScenario(
         name: 'client with @oauth2 subscription',
         method: 'GET',
-        url: '/api/oauth2-redirect?code=123&state=' + clientStubs[6]['c3']!.id(),
+        url: '/api/oauth2-redirect?code=123&state=${clientStubs[6]['c3']!.id()}',
         beforeTestFunc: beforeTestFunc(clientStubs[6], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[6]['c3']!.id(), '"code":"123"'],}),
+				'c3': <String>['"state":"${clientStubs[6]['c3']!.id()}', '"code":"123"'],}),
         expectedStatus: 200,
         expectedContent: <String>['Authentication completed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -209,11 +209,11 @@ void main() {
         name: '(POST) client with @oauth2 subscription',
         method: 'POST',
         url: '/api/oauth2-redirect',
-        body: 'code=123&state=' + clientStubs[7]['c3']!.id(),
+        body: 'code=123&state=${clientStubs[7]['c3']!.id()}',
         headers: <String, String>{'content-type': 'application/x-www-form-urlencoded'},
         beforeTestFunc: beforeTestFunc(clientStubs[7], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[7]['c3']!.id(), '"code":"123"'],}),
+				'c3': <String>['"state":"${clientStubs[7]['c3']!.id()}', '"code":"123"'],}),
         expectedStatus: 200,
         expectedContent: <String>['Authentication completed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -232,12 +232,12 @@ void main() {
         body: Uri(queryParameters: <String, String>{
           'code': ('a' * (986)),
           'state': clientStubs[8]['c3']!.id(),
-          'user': '{"name":{"firstName":"aaa","lastName":"' + ('b' * (200)) + '"}}',
+          'user': '{"name":{"firstName":"aaa","lastName":"${'b' * (200)}"}}',
         }).query,
         headers: <String, String>{'content-type': 'application/x-www-form-urlencoded'},
         beforeTestFunc: beforeTestFunc(clientStubs[8], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[8]['c3']!.id(), '"code":"' + ('a' * (986)) + '"'],}),
+				'c3': <String>['"state":"${clientStubs[8]['c3']!.id()}', '"code":"${'a' * (986)}"'],}),
         expectedStatus: 200,
         expectedContent: <String>['Authentication completed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -249,7 +249,7 @@ void main() {
 				}
 
 				{
-final Object? storedName = getTemporary(app, '@redirect_name_' + ('a' * 986));
+final Object? storedName = getTemporary(app, '@redirect_name_${'a' * 986}');
 if (storedName != null) {
 					fail('Didn\'t expect stored name, got $storedName');
 				}}
@@ -262,12 +262,12 @@ if (storedName != null) {
         body: Uri(queryParameters: <String, String>{
           'code': ('a' * (985)),
           'state': clientStubs[9]['c3']!.id(),
-          'user': '{"name":{"firstName":"aaa","lastName":"' + ('b' * (200)) + '"}}',
+          'user': '{"name":{"firstName":"aaa","lastName":"${'b' * (200)}"}}',
         }).query,
         headers: <String, String>{'content-type': 'application/x-www-form-urlencoded'},
         beforeTestFunc: beforeTestFunc(clientStubs[9], <String, List<String>>{
 
-				'c3': <String>['"state":"' + clientStubs[9]['c3']!.id(), '"code":"' + ('a' * (985)) + '"'],}),
+				'c3': <String>['"state":"${clientStubs[9]['c3']!.id()}', '"code":"${'a' * (985)}"'],}),
         expectedStatus: 200,
         expectedContent: <String>['Authentication completed', '<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
@@ -278,8 +278,8 @@ if (storedName != null) {
 					fail('Expected oauth2 subscription to be removed');
 				}
 
-				final String storedName = (getTemporary(app, '@redirect_name_' + ('a' * 985)) as String?) ?? '';
-				final expectedName = 'aaa ' + ('b' * (146));
+				final String storedName = (getTemporary(app, '@redirect_name_${'a' * 985}') as String?) ?? '';
+				final String expectedName = 'aaa ${'b' * (146)}';
 				if (storedName != expectedName) {
 					fail('Expected stored name\n$expectedName\ngot\n$storedName');
 				}
@@ -288,7 +288,7 @@ if (storedName != null) {
       ApiScenario(
         name: 'redirect confirmation - client with different IP',
         method: 'GET',
-        url: '/api/oauth2-redirect?code=123&state=' + clientStubs[10]['c3']!.id(),
+        url: '/api/oauth2-redirect?code=123&state=${clientStubs[10]['c3']!.id()}',
         headers: <String, String>{'x-test-ip': '127.0.0.2'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.settings().trustedProxy.headers = <String>['x-test-ip'];
@@ -297,10 +297,10 @@ if (storedName != null) {
 
 				await beforeTestFunc(clientStubs[10], <String, List<String>>{
 
-					'c3': <String>['"state":"' + clientStubs[10]['c3']!.id(), '"code":"123"'],})(app, e);
+					'c3': <String>['"state":"${clientStubs[10]['c3']!.id()}', '"code":"123"'],})(app, e);
 			},
         expectedStatus: 200,
-        expectedContent: <String>['Confirm authentication', '<form action="/api/oauth2-redirect/confirm" method="POST"', '<input type="hidden" name="state" value="' + clientStubs[10]['c3']!.id() + '">', '<button type="submit" class="btn lg block transparent danger">Cancel authentication</button>', '<button type="submit" name="key" value="', '>Confirm authentication</button>'],
+        expectedContent: <String>['Confirm authentication', '<form action="/api/oauth2-redirect/confirm" method="POST"', '<input type="hidden" name="state" value="${clientStubs[10]['c3']!.id()}">', '<button type="submit" class="btn lg block transparent danger">Cancel authentication</button>', '<button type="submit" name="key" value="', '>Confirm authentication</button>'],
         notExpectedContent: <String>['<script>window.close()</script>'],
         expectedEvents: <String, int>{'*': 0},
         afterTestFunc: (TestApp app, TestResponse res) async {
@@ -322,11 +322,11 @@ if (storedName != null) {
 
 				final String dataStr = jsonEncode(clientStubs[10]['c3']!.get(key));
 
-				final expectedParts = <String>[
-					'"state":"' + clientStubs[10]['c3']!.id() + '"',
+				final List<String> expectedParts = <String>[
+					'"state":"${clientStubs[10]['c3']!.id()}"',
 					'"code":"123"',
 				];
-				for (final part in expectedParts) {
+				for (final String part in expectedParts) {
 					if (!dataStr.contains(part)) {
 						fail('Expected to find $part in\n$dataStr');
 					}
@@ -337,7 +337,7 @@ if (storedName != null) {
         name: 'redirect confirmation - confirm',
         method: 'POST',
         url: '/api/oauth2-redirect/confirm',
-        body: '{"state":"' + clientStubs[11]['c3']!.id() + '","key":"abc"}',
+        body: '{"state":"${clientStubs[11]['c3']!.id()}","key":"abc"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				clientStubs[11]['c3']!.set('abc', OAuth2RedirectData(code: 'test').toJson());
 
@@ -360,13 +360,13 @@ if (storedName != null) {
         name: 'redirect confirmation - cancel',
         method: 'POST',
         url: '/api/oauth2-redirect/confirm',
-        body: '{"state":"' + clientStubs[12]['c3']!.id() + '"}',
+        body: '{"state":"${clientStubs[12]['c3']!.id()}"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				clientStubs[12]['c3']!.set('abc', OAuth2RedirectData(code: 'test').toJson());
 
 				await beforeTestFunc(clientStubs[12], <String, List<String>>{
 
-					'c3': <String>['"state":"' + clientStubs[12]['c3']!.id() + '"', '"error":"Cancelled authentication.'],})(app, e);
+					'c3': <String>['"state":"${clientStubs[12]['c3']!.id()}"', '"error":"Cancelled authentication.'],})(app, e);
 			},
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
@@ -383,7 +383,7 @@ if (storedName != null) {
         name: 'redirect confirmation - client with discarded @oauth2 subscription',
         method: 'POST',
         url: '/api/oauth2-redirect/confirm',
-        body: '{"state":"' + clientStubs[13]['c5']!.id() + '"}',
+        body: '{"state":"${clientStubs[13]['c5']!.id()}"}',
         beforeTestFunc: beforeTestFunc(clientStubs[13], null),
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
@@ -406,13 +406,13 @@ if (storedName != null) {
         name: 'redirect confirmation - confirm (different key)',
         method: 'POST',
         url: '/api/oauth2-redirect/confirm',
-        body: '{"state":"' + clientStubs[15]['c3']!.id() + '","key":"invalid"}',
+        body: '{"state":"${clientStubs[15]['c3']!.id()}","key":"invalid"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				clientStubs[15]['c3']!.set('abc', OAuth2RedirectData(code: 'test').toJson());
 
 				await beforeTestFunc(clientStubs[15], <String, List<String>>{
 
-					'c3': <String>['"state":"' + clientStubs[15]['c3']!.id() + '"', '"error":"Missing or invalid OAuth2 client data."'],})(app, e);
+					'c3': <String>['"state":"${clientStubs[15]['c3']!.id()}"', '"error":"Missing or invalid OAuth2 client data."'],})(app, e);
 			},
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],

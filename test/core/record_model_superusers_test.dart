@@ -11,11 +11,11 @@ void main() {
     final TestApp app = await newTestApp();
     addTearDown(app.cleanup);
 
-    final Record demo1 = await app.findRecordById('demo1', '84nmscqy84lsi1t');
+    final Record demo1 = app.findRecordById('demo1', '84nmscqy84lsi1t');
 
-    final Record user = await app.findAuthRecordByEmail('users', 'test@example.com');
+    final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-    final Record superuser = await app.findAuthRecordByEmail(collectionNameSuperusers, 'test@example.com');
+    final Record superuser = app.findAuthRecordByEmail(collectionNameSuperusers, 'test@example.com');
 
     final List<(Record, bool)> scenarios = <(Record, bool)>[
       (demo1, false),

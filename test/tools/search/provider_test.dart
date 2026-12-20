@@ -361,7 +361,7 @@ void main() {
         .where(not(hashExp(<String, Object?>{'test1': null})))
         .orderBy(<String>['test1 ASC']);
 
-    for (final s in scenarios) {
+    for (final ({bool expectError, List<String>? expectQueries, String expectResult, List<FilterData> filter, String name, int page, int perPage, bool skipTotal, List<SortField> sort}) s in scenarios) {
       test(s.name, () {
         testDb.db.calledQueries = <String>[]; // reset
 

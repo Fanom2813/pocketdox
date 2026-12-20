@@ -1,8 +1,11 @@
 // Ported from: apis/batch_test.go
 
+import 'dart:typed_data';
+
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
 import 'package:pocketdox/src/tools/router/unmarshal_request_data.dart';
 import 'package:test/test.dart';
@@ -13,7 +16,7 @@ import '../support/test_app.dart';
 
 void main() {
   group('BatchRequest', () {
-    final (formData, mp) = mockMultipartData(
+    final (Uint8List formData, MultipartWriter mp) = mockMultipartData(
         <String, String>{
           jsonPayloadKey: '{\n\t\t\t\t"requests":[\n\t\t\t\t\t{"method":"POST", "url":"/api/collections/demo3/records", "body": {"title": "batch1"}},\n\t\t\t\t\t{"method":"POST", "url":"/api/collections/demo3/records", "body": {"title": "batch2"}},\n\t\t\t\t\t{"method":"POST", "url":"/api/collections/demo3/records", "body": {"title": "batch3"}},\n\t\t\t\t\t{"method":"PATCH", "url":"/api/collections/demo3/records/lcl9d87w22ml6jy", "body": {"files-": "test_FLurQTgrY8.txt"}}\n\t\t\t\t]\n\t\t\t}',
         }, <String>[
@@ -51,7 +54,7 @@ void main() {
         name: 'trigger requests validations',
         method: 'POST',
         url: '/api/batch',
-        body: '{\n\t\t\t\t"requests": [\n\t\t\t\t\t{},\n\t\t\t\t\t{"method":"GET", "url":"/valid"},\n\t\t\t\t\t{"method":"invalid", "url":"/valid"},\n\t\t\t\t\t{"method":"POST", "url":"' + ('a' * (2001)) + '"}\n\t\t\t\t]\n\t\t\t}',
+        body: '{\n\t\t\t\t"requests": [\n\t\t\t\t\t{},\n\t\t\t\t\t{"method":"GET", "url":"/valid"},\n\t\t\t\t\t{"method":"invalid", "url":"/valid"},\n\t\t\t\t\t{"method":"POST", "url":"${'a' * (2001)}"}\n\t\t\t\t]\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.settings().batch.enabled = true;
 				app.settings().batch.maxRequests = 100;
@@ -80,10 +83,10 @@ void main() {
         notExpectedContent: <String>['"0":', '"1":'],
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnRecordCreateRequest': 3, 'OnModelCreate': 3, 'OnModelCreateExecute': 2, 'OnModelAfterCreateError': 3, 'OnModelValidate': 3, 'OnRecordCreate': 3, 'OnRecordCreateExecute': 2, 'OnRecordAfterCreateError': 3, 'OnRecordValidate': 3, 'OnRecordEnrich': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
+				final List<Record> records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
 
 
-				if (records.length != 0) {
+				if (records.isNotEmpty) {
 					fail('Expected no batch records to be persisted, got ${records.length}');
 				}
 			},
@@ -97,7 +100,7 @@ void main() {
         expectedContent: <String>['"title":"batch1"', '"title":"batch2"', '"title":"batch3"', '"title":"batch4"', '"id":"achv..."', '"active":false', '"active":true', '"status":200', '"body":{'],
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelValidate': 4, 'OnRecordValidate': 4, 'OnRecordEnrich': 4, 'OnRecordCreateRequest': 3, 'OnModelCreate': 3, 'OnModelCreateExecute': 3, 'OnModelAfterCreateSuccess': 3, 'OnRecordCreate': 3, 'OnRecordCreateExecute': 3, 'OnRecordAfterCreateSuccess': 3, 'OnRecordUpdateRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
+				final List<Record> records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
 
 
 				if (records.length != 4) {
@@ -221,13 +224,13 @@ void main() {
         notExpectedContent: <String>['"status":200', '"body":{'],
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelDelete': 3, 'OnModelDeleteExecute': 3, 'OnModelAfterDeleteSuccess': 3, 'OnModelUpdate': 5, 'OnModelUpdateExecute': 5, 'OnModelAfterUpdateSuccess': 5, 'OnRecordDeleteRequest': 2, 'OnRecordDelete': 3, 'OnRecordDeleteExecute': 3, 'OnRecordAfterDeleteSuccess': 3, 'OnRecordUpdate': 5, 'OnRecordUpdateExecute': 5, 'OnRecordAfterUpdateSuccess': 5},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final ids = <String>[
+				final List<String> ids = <String>[
 					'1tmknxy2868d869',
 					'mk5fmymtx4wsprk',
 					'qzaqccwrmva4o1n',
 				];
 
-				for (final id in ids) {
+				for (final String id in ids) {
 					Object? err = await errOf(() => app.findRecordById('demo2', id));
 					if (err == null) {
 						fail('Expected record $id to be deleted');
@@ -252,10 +255,10 @@ void main() {
         expectedContent: <String>['"data":{}'],
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnRecordCreateRequest': 2, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateError': 1, 'OnModelValidate': 1, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateError': 1, 'OnRecordEnrich': 1, 'OnRecordValidate': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
+				final List<Record> records = app.findRecordsByFilter('demo2', 'title~"batch"', '', 0, 0);
 
 
-				if (records.length != 0) {
+				if (records.isNotEmpty) {
 					fail('Expected 0 batch records to be persisted, got ${records.length}');
 				}
 			},
@@ -270,30 +273,30 @@ void main() {
         expectedContent: <String>['"title":"batch1"', '"title":"batch2"', '"title":"batch3"', '"id":"lcl9d87w22ml6jy"', '"files":["300_UhLKX91HVb.png"]', '"tmpfile_', '"status":200', '"body":{'],
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelCreate': 3, 'OnModelCreateExecute': 3, 'OnModelAfterCreateSuccess': 3, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 4, 'OnRecordCreateRequest': 3, 'OnRecordUpdateRequest': 1, 'OnRecordCreate': 3, 'OnRecordCreateExecute': 3, 'OnRecordAfterCreateSuccess': 3, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 4, 'OnRecordEnrich': 4},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final batch1 = app.findFirstRecordByFilter('demo3', 'title="batch1"');
+				final Record batch1 = app.findFirstRecordByFilter('demo3', 'title="batch1"');
 
-				final batch1Files = batch1.getStringSlice('files');
+				final List<String> batch1Files = batch1.getStringSlice('files');
 				if (batch1Files.length != 3) {
 					fail('Expected 3 batch1 file(s), got ${batch1Files.length}');
 				}
 
-				final batch2 = app.findFirstRecordByFilter('demo3', 'title="batch2"');
+				final Record batch2 = app.findFirstRecordByFilter('demo3', 'title="batch2"');
 
-				final batch2Files = batch2.getStringSlice('files');
-				if (batch2Files.length != 0) {
+				final List<String> batch2Files = batch2.getStringSlice('files');
+				if (batch2Files.isNotEmpty) {
 					fail('Expected 0 batch2 file(s), got ${batch2Files.length}');
 				}
 
-				final batch3 = app.findFirstRecordByFilter('demo3', 'title="batch3"');
+				final Record batch3 = app.findFirstRecordByFilter('demo3', 'title="batch3"');
 
-				final batch3Files = batch3.getStringSlice('files');
+				final List<String> batch3Files = batch3.getStringSlice('files');
 				if (batch3Files.length != 1) {
 					fail('Expected 1 batch3 file(s), got ${batch3Files.length}');
 				}
 
-				final batch4 = app.findRecordById('demo3', 'lcl9d87w22ml6jy');
+				final Record batch4 = app.findRecordById('demo3', 'lcl9d87w22ml6jy');
 
-				final batch4Files = batch4.getStringSlice('files');
+				final List<String> batch4Files = batch4.getStringSlice('files');
 				if (batch4Files.length != 1) {
 					fail('Expected 1 batch4 file(s), got ${batch4Files.length}');
 				}

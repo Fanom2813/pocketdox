@@ -12,24 +12,24 @@ class PocketServer extends NativeServerAdapter {
   const PocketServer();
 
   @override
-  Future<HttpServer> bind(int port, Object? address, dox.ServerSettings s) => super.bind(
+  Future<HttpServer> bind(int port, Object? address, dox.ServerSettings settings) => super.bind(
     port,
     address,
     dox.ServerSettings(
       maxBodySize: noBodyLimit,
       maxMultipartSize: noBodyLimit,
-      bodyTimeout: s.bodyTimeout,
-      idleTimeout: s.idleTimeout,
-      maxConnections: s.maxConnections,
-      compress: s.compress,
-      compressLevel: s.compressLevel,
-      maxConcurrentStreams: s.maxConcurrentStreams,
-      tlsHandshakesPerTick: s.tlsHandshakesPerTick,
-      fileThreads: s.fileThreads,
-      minBodyRate: s.minBodyRate,
-      minBodyRateGrace: s.minBodyRateGrace,
-      http2: s.http2,
-      tls: s.tls,
+      bodyTimeout: settings.bodyTimeout,
+      idleTimeout: settings.idleTimeout,
+      maxConnections: settings.maxConnections,
+      compress: settings.compress,
+      compressLevel: settings.compressLevel,
+      maxConcurrentStreams: settings.maxConcurrentStreams,
+      tlsHandshakesPerTick: settings.tlsHandshakesPerTick,
+      fileThreads: settings.fileThreads,
+      minBodyRate: settings.minBodyRate,
+      minBodyRateGrace: settings.minBodyRateGrace,
+      http2: settings.http2,
+      tls: settings.tls,
     ),
   );
 }

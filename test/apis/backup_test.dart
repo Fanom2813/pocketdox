@@ -142,16 +142,16 @@ void main() {
         url: '/api/backups',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 
 
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 1) {
 					fail('Expected 1 backup file, got $total');
 				}}
 
-				final expected = 'pb_backup_';
+				final String expected = 'pb_backup_';
 				if (!files[0].key.startsWith(expected)) {
 					fail('Expected backup file with prefix $expected, got ${files[0].key}');
 				}
@@ -179,16 +179,16 @@ if (total != 1) {
         body: '{"name":"test.zip"}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 
 
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 1) {
 					fail('Expected 1 backup file, got $total');
 				}}
 
-				final expected = 'test.zip';
+				final String expected = 'test.zip';
 				if (files[0].key != expected) {
 					fail('Expected backup file $expected, got ${files[0].key}');
 				}
@@ -264,9 +264,9 @@ if (total != 1) {
 				}
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 1) {
 					fail('Expected 1 backup file, got $total');
 				}}
@@ -282,9 +282,9 @@ if (total != 1) {
         body: bodies[4].$1,
         headers: <String, String>{'Content-Type': bodies[4].$2.formDataContentType(), 'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 1) {
 					fail('Expected 1 backup file, got $total');
 				}}
@@ -480,12 +480,12 @@ if (total != 1) {
 
   group('BackupsDelete', () {
     Future<void> noTestBackupFilesChanges(TestApp app) async {
-        final files = await getBackupFiles(app);
+        final List<ListObject> files = await getBackupFiles(app);
     
     
-        final expected = 4;
+        final int expected = 4;
         {
-final Object? total = files.length;
+final Object total = files.length;
 if (total != expected) {
           fail('Expected $expected backup(s), got $total');
         }}
@@ -566,18 +566,18 @@ if (total != expected) {
 				app.sharedStore().setRaw(storeKeyActiveBackup, 'new.zip');
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 
 
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 3) {
 					fail('Expected 3 backup files, got $total');
 				}}
 
-				final deletedFile = 'test1.zip';
+				final String deletedFile = 'test1.zip';
 
-				for (final f in files) {
+				for (final ListObject f in files) {
 					if (f.key == deletedFile) {
 						fail('Expected backup $deletedFile to be deleted');
 					}
@@ -595,18 +595,18 @@ if (total != 3) {
 				await createTestBackups(app);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final files = await getBackupFiles(app);
+				final List<ListObject> files = await getBackupFiles(app);
 
 
 				{
-final Object? total = files.length;
+final Object total = files.length;
 if (total != 3) {
 					fail('Expected 3 backup files, got $total');
 				}}
 
-				final deletedFile = '@test4.zip';
+				final String deletedFile = '@test4.zip';
 
-				for (final f in files) {
+				for (final ListObject f in files) {
 					if (f.key == deletedFile) {
 						fail('Expected backup $deletedFile to be deleted');
 					}

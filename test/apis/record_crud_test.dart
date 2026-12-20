@@ -1,4 +1,5 @@
 // Ported from: apis/record_crud_test.go
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:path/path.dart' as p;
@@ -144,7 +145,7 @@ void main() {
         url: '/api/collections/demo3/records',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -164,7 +165,7 @@ void main() {
         url: '/api/collections/demo3/records?filter=title~\'test\'',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -182,7 +183,7 @@ void main() {
         url: '/api/collections/demo3/records?filter=title~\'test\'',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -205,7 +206,7 @@ void main() {
       ApiScenario(
         name: 'multi-match - at least one of (guest - non-satisfied relation filter API rule)',
         method: 'GET',
-        url: '/api/collections/demo4/records?filter=' + Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length?=2'),
+        url: '/api/collections/demo4/records?filter=${Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length?=2')}',
         expectedStatus: 200,
         expectedContent: <String>['"page":1', '"perPage":30', '"totalPages":0', '"totalItems":0', '"items":[]'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordsListRequest': 1, 'OnRecordEnrich': 0},
@@ -213,7 +214,7 @@ void main() {
       ApiScenario(
         name: 'multi-match - at least one of (clients)',
         method: 'GET',
-        url: '/api/collections/demo4/records?filter=' + Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length?=2'),
+        url: '/api/collections/demo4/records?filter=${Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length?=2')}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         expectedStatus: 200,
         expectedContent: <String>['"page":1', '"perPage":30', '"totalPages":1', '"totalItems":1', '"items":[{', '"id":"qzaqccwrmva4o1n"'],
@@ -222,7 +223,7 @@ void main() {
       ApiScenario(
         name: 'multi-match - all (clients)',
         method: 'GET',
-        url: '/api/collections/demo4/records?filter=' + Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length=2'),
+        url: '/api/collections/demo4/records?filter=${Uri.encodeQueryComponent('rel_many_no_cascade_required.files:length=2')}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         expectedStatus: 200,
         expectedContent: <String>['"page":1', '"perPage":30', '"totalPages":0', '"totalItems":0', '"items":[]'],
@@ -235,7 +236,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordsListRequest().bindFunc((RecordsListRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -458,7 +459,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordViewRequest().bindFunc((RecordRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -588,10 +589,10 @@ void main() {
 
   group('RecordCrudDelete', () {
     Future<void> ensureDeletedFiles(TestApp app, String collectionId, String recordId) async {
-        final storageDir = p.join(app.dataDir(), 'storage', collectionId, recordId);
+        final String storageDir = p.join(app.dataDir(), 'storage', collectionId, recordId);
     
-        final entries = readDir(storageDir);
-        if (entries.length != 0) {
+        final List<FileSystemEntity> entries = readDir(storageDir);
+        if (entries.isNotEmpty) {
           fail('Expected empty/deleted dir, found: ${entries.length}\n$entries');
         }
       }
@@ -676,7 +677,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordDeleteRequest().bindFunc((RecordRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -703,12 +704,12 @@ void main() {
 				await ensureDeletedFiles(app, '_pb_users_auth_', '4q1xlclmfloku33');
 
 
-				final collection = app.findCollectionByNameOrId('users');
-				final record = newRecord(collection);
+				final Collection collection = app.findCollectionByNameOrId('users');
+				final Record record = newRecord(collection);
 				record.set('id', '4q1xlclmfloku33');
-				final externalAuths = app.findAllExternalAuthsByRecord(record);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(record);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected the linked external auths to be deleted, got ${externalAuths.length}');
 				}
 			},
@@ -754,7 +755,7 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordDeleteRequest': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2, 'OnModelUpdate': 2, 'OnModelUpdateExecute': 2, 'OnModelAfterUpdateSuccess': 2, 'OnRecordUpdate': 2, 'OnRecordUpdateExecute': 2, 'OnRecordAfterUpdateSuccess': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final recId = '84nmscqy84lsi1t';
+				final String recId = '84nmscqy84lsi1t';
 				Record? rec;
 				try {
 				  rec = app.findRecordById('demo1', recId);
@@ -800,17 +801,17 @@ void main() {
   });
 
   group('RecordCrudCreate', () {
-    final (formData, mp) = mockMultipartData(<String, String>{
+    final (Uint8List formData, MultipartWriter mp) = mockMultipartData(<String, String>{
         'title': 'title_test',
       }, <String>[ 'files']);
     
     
-      final (formData2, mp2) = mockMultipartData(<String, String>{
+      final (Uint8List formData2, MultipartWriter mp2) = mockMultipartData(<String, String>{
         jsonPayloadKey: '{"title": "title_test2", "testPayload": 123}',
       }, <String>[ 'files']);
     
     
-      final (formData3, mp3) = mockMultipartData(<String, String>{
+      final (Uint8List formData3, MultipartWriter mp3) = mockMultipartData(<String, String>{
         jsonPayloadKey: '{"title": "title_test3", "testPayload": 123}',
       }, <String>[ 'files']);
 
@@ -943,7 +944,7 @@ void main() {
         body: formData2,
         headers: <String, String>{'Content-Type': mp2.formDataContentType()},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo3');
+				final Collection collection = app.findCollectionByNameOrId('demo3');
 
 				collection.createRule = ('@request.body.testPayload != 123');
 				await app.save(collection);
@@ -959,7 +960,7 @@ void main() {
         body: formData3,
         headers: <String, String>{'Content-Type': mp3.formDataContentType()},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo3');
+				final Collection collection = app.findCollectionByNameOrId('demo3');
 
 				collection.createRule = ('@request.body.testPayload = 123');
 				await app.save(collection);
@@ -985,7 +986,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordCreateRequest().bindFunc((RecordRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -1138,7 +1139,7 @@ void main() {
         body: '{\n\t\t\t\t"id": "abcde1234567890",\n\t\t\t\t"title": "test_create"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -1147,12 +1148,12 @@ void main() {
 				await app.save(col);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('demo3', 'abcde1234567890');
+				final Record record = app.findRecordById('demo3', 'abcde1234567890');
 
 
 
 				{
-final Object? v = record.getString('title');
+final Object v = record.getString('title');
 if (v != '') {
 					fail('Expected empty title, got $v');
 				}}
@@ -1169,7 +1170,7 @@ if (v != '') {
         body: '{\n\t\t\t\t"id": "abcde1234567890",\n\t\t\t\t"title": "test_create"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -1178,12 +1179,12 @@ if (v != '') {
 				await app.save(col);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('demo3', 'abcde1234567890');
+				final Record record = app.findRecordById('demo3', 'abcde1234567890');
 
 
 
 				{
-final Object? v = record.getString('title');
+final Object v = record.getString('title');
 if (v != 'test_create') {
 					fail('Expected title ${'test_create'}, got $v');
 				}}
@@ -1225,7 +1226,7 @@ if (v != 'test_create') {
         url: '/api/collections/demo1/records',
         body: Uint8List(defaultMaxBodySize+5+20+2+1),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo1');
+				final Collection collection = app.findCollectionByNameOrId('demo1');
 
 
 
@@ -1253,7 +1254,7 @@ if (v != 'test_create') {
         url: '/api/collections/demo1/records',
         body: Uint8List(defaultMaxBodySize+5+20+2),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo1');
+				final Collection collection = app.findCollectionByNameOrId('demo1');
 
 
 
@@ -1283,17 +1284,17 @@ if (v != 'test_create') {
   });
 
   group('RecordCrudUpdate', () {
-    final (formData, mp) = mockMultipartData(<String, String>{
+    final (Uint8List formData, MultipartWriter mp) = mockMultipartData(<String, String>{
         'title': 'title_test',
       }, <String>[ 'files']);
     
     
-      final (formData2, mp2) = mockMultipartData(<String, String>{
+      final (Uint8List formData2, MultipartWriter mp2) = mockMultipartData(<String, String>{
         jsonPayloadKey: '{"title": "title_test2", "testPayload": 123}',
       }, <String>[ 'files']);
     
     
-      final (formData3, mp3) = mockMultipartData(<String, String>{
+      final (Uint8List formData3, MultipartWriter mp3) = mockMultipartData(<String, String>{
         jsonPayloadKey: '{"title": "title_test3", "testPayload": 123, "files":"300_JdfBOieXAW.png"}',
       }, <String>[ 'files']);
 
@@ -1435,7 +1436,7 @@ if (v != 'test_create') {
         body: formData2,
         headers: <String, String>{'Content-Type': mp2.formDataContentType()},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo3');
+				final Collection collection = app.findCollectionByNameOrId('demo3');
 
 				collection.updateRule = ('@request.body.testPayload != 123');
 				await app.save(collection);
@@ -1451,7 +1452,7 @@ if (v != 'test_create') {
         body: formData3,
         headers: <String, String>{'Content-Type': mp3.formDataContentType()},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo3');
+				final Collection collection = app.findCollectionByNameOrId('demo3');
 
 				collection.updateRule = ('@request.body.testPayload = 123');
 				await app.save(collection);
@@ -1468,7 +1469,7 @@ if (v != 'test_create') {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordUpdateRequest().bindFunc((RecordRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -1583,7 +1584,7 @@ if (v != 'test_create') {
         notExpectedContent: <String>['"tokenKey"', '"password"', '"passwordConfirm"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordUpdateRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1, 'OnRecordEnrich': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('nologin', 'phhq3wr65cap535');
+				final Record record = app.findRecordById('nologin', 'phhq3wr65cap535');
 				if (!await record.validatePassword('12345678')) {
 					fail('Password update failed.');
 				}
@@ -1600,7 +1601,7 @@ if (v != 'test_create') {
         notExpectedContent: <String>['"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordUpdateRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1, 'OnRecordEnrich': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('users', 'oap640cot4yru2s');
+				final Record record = app.findRecordById('users', 'oap640cot4yru2s');
 				if (!await record.validatePassword('12345678')) {
 					fail('Password update failed.');
 				}
@@ -1612,15 +1613,15 @@ if (v != 'test_create') {
         url: '/api/collections/nologin/records/dc49k6jgejn40h3',
         body: '{\n\t\t\t\t"username":"test_new",\n\t\t\t\t"emailVisibility":true,\n\t\t\t\t"name":"test"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final nologin = app.findCollectionByNameOrId('nologin');
+				final Collection nologin = app.findCollectionByNameOrId('nologin');
 
 
 
 				for (int i = 0; i < 3; i++) {
-					final d = newAuthOrigin(app);
+					final AuthOrigin d = newAuthOrigin(app);
 					d.setCollectionRef(nologin.id);
 					d.setRecordRef('dc49k6jgejn40h3');
-					d.setFingerprint('abc_' + i.toString());
+					d.setFingerprint('abc_$i');
 					await app.save(d);
 				}
 			},
@@ -1629,10 +1630,10 @@ if (v != 'test_create') {
         notExpectedContent: <String>['"tokenKey"', '"password"', '"passwordConfirm"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordUpdateRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1, 'OnRecordEnrich': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('nologin', 'dc49k6jgejn40h3');
+				final Record record = app.findRecordById('nologin', 'dc49k6jgejn40h3');
 
 
-				final devices = app.findAllAuthOriginsByRecord(record);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(record);
 
 				if (devices.length != 3) {
 					fail('Expected 3 auth origins, got ${devices.length}');
@@ -1645,15 +1646,15 @@ if (v != 'test_create') {
         url: '/api/collections/nologin/records/dc49k6jgejn40h3',
         body: '{\n\t\t\t\t"password":"123456789",\n\t\t\t\t"passwordConfirm":"123456789",\n\t\t\t\t"oldPassword":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final nologin = app.findCollectionByNameOrId('nologin');
+				final Collection nologin = app.findCollectionByNameOrId('nologin');
 
 
 
 				for (int i = 0; i < 3; i++) {
-					final d = newAuthOrigin(app);
+					final AuthOrigin d = newAuthOrigin(app);
 					d.setCollectionRef(nologin.id);
 					d.setRecordRef('dc49k6jgejn40h3');
-					d.setFingerprint('abc_' + i.toString());
+					d.setFingerprint('abc_$i');
 					await app.save(d);
 				}
 			},
@@ -1662,15 +1663,15 @@ if (v != 'test_create') {
         notExpectedContent: <String>['"tokenKey"', '"password"', '"passwordConfirm"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordUpdateRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1, 'OnRecordEnrich': 1, 'OnModelDelete': 3, 'OnModelDeleteExecute': 3, 'OnModelAfterDeleteSuccess': 3, 'OnRecordDelete': 3, 'OnRecordDeleteExecute': 3, 'OnRecordAfterDeleteSuccess': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('nologin', 'dc49k6jgejn40h3');
+				final Record record = app.findRecordById('nologin', 'dc49k6jgejn40h3');
 				if (!await record.validatePassword('123456789')) {
 					fail('Password update failed.');
 				}
 
 
-				final devices = app.findAllAuthOriginsByRecord(record);
+				final List<AuthOrigin> devices = app.findAllAuthOriginsByRecord(record);
 
-				if (devices.length > 0) {
+				if (devices.isNotEmpty) {
 					fail('Expected auth origins to be removed, got ${devices.length}');
 				}
 			},
@@ -1682,7 +1683,7 @@ if (v != 'test_create') {
         body: '{\n\t\t\t\t"title": "test_update"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ImdrMzkwcWVnczR5NDd3biIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoidjg1MXE0cjc5MHJoa25sIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.0ONnm_BsvPRZyDNT31GN1CKUB6uQRxvVvQ-Wc9AZfG0'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -1691,12 +1692,12 @@ if (v != 'test_create') {
 				await app.save(col);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('demo3', '1tmknxy2868d869');
+				final Record record = app.findRecordById('demo3', '1tmknxy2868d869');
 
 
 
 				{
-final Object? v = record.getString('title');
+final Object v = record.getString('title');
 if (v != 'test1') {
 					fail('Expected no title change, got $v');
 				}}
@@ -1713,7 +1714,7 @@ if (v != 'test1') {
         body: '{\n\t\t\t\t"title": "test_update"\n\t\t\t}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final col = app.findCollectionByNameOrId('demo3');
+				final Collection col = app.findCollectionByNameOrId('demo3');
 
 
 
@@ -1722,12 +1723,12 @@ if (v != 'test1') {
 				await app.save(col);
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final record = app.findRecordById('demo3', '1tmknxy2868d869');
+				final Record record = app.findRecordById('demo3', '1tmknxy2868d869');
 
 
 
 				{
-final Object? v = record.getString('title');
+final Object v = record.getString('title');
 if (v != 'test_update') {
 					fail('Expected title ${'test_update'}, got $v');
 				}}
@@ -1768,7 +1769,7 @@ if (v != 'test_update') {
         url: '/api/collections/demo1/records/imy661ixudk5izi',
         body: Uint8List(defaultMaxBodySize+5+20+2+1),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo1');
+				final Collection collection = app.findCollectionByNameOrId('demo1');
 
 
 
@@ -1796,7 +1797,7 @@ if (v != 'test_update') {
         url: '/api/collections/demo1/records/imy661ixudk5izi',
         body: Uint8List(defaultMaxBodySize+5+20+2),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final collection = app.findCollectionByNameOrId('demo1');
+				final Collection collection = app.findCollectionByNameOrId('demo1');
 
 
 

@@ -305,7 +305,7 @@ void main() {
         url: '/api/files/demo1/al1h9ijdeojtsjy/300_Jsjq7RdBgA.png',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final c = app.findCachedCollectionByNameOrId('demo1');
+				final Collection c = app.findCachedCollectionByNameOrId('demo1');
 
 				c.viewRule = ('');
 				await app.unsafeWithoutHooks().save(c);
@@ -320,7 +320,7 @@ void main() {
         url: '/api/files/demo1/al1h9ijdeojtsjy/300_Jsjq7RdBgA.png?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsImV4cCI6MjUyNDYwNDQ2MSwidHlwZSI6ImZpbGUiLCJjb2xsZWN0aW9uSWQiOiJfcGJfdXNlcnNfYXV0aF8ifQ.nSTLuCPcGpWn2K2l-BFkC3Vlzc-ZTDPByYq8dN1oPSo',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final c = app.findCachedCollectionByNameOrId('demo1');
+				final Collection c = app.findCachedCollectionByNameOrId('demo1');
 
 				c.viewRule = ('@request.auth.verified = true');
 				await app.unsafeWithoutHooks().save(c);
@@ -335,7 +335,7 @@ void main() {
         url: '/api/files/demo1/al1h9ijdeojtsjy/300_Jsjq7RdBgA.png?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsImV4cCI6MjUyNDYwNDQ2MSwidHlwZSI6ImZpbGUiLCJjb2xsZWN0aW9uSWQiOiJfcGJfdXNlcnNfYXV0aF8ifQ.nSTLuCPcGpWn2K2l-BFkC3Vlzc-ZTDPByYq8dN1oPSo',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
-				final c = app.findCachedCollectionByNameOrId('demo1');
+				final Collection c = app.findCachedCollectionByNameOrId('demo1');
 
 				c.viewRule = ('@request.auth.verified = false');
 				await app.unsafeWithoutHooks().save(c);

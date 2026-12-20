@@ -3,7 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/record_model_auth.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/src/core/record_tokens.dart';
 import '../support/request.dart';
@@ -77,7 +77,7 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmPasswordResetRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordValidate': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -93,7 +93,7 @@ void main() {
 					fail('Expected the password reset token to be invalidated');
 				}
 
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!user.verified()) {
@@ -105,9 +105,9 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected all external auths to be cleared, found ${externalAuths.length}');
 				}
 			},
@@ -120,14 +120,14 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmPasswordResetRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
 					fail('Expected the user to be unverified');
 				}
 
-				final oldTokenKey = user.tokenKey();
+				final String oldTokenKey = user.tokenKey();
 
 
 				user.setEmail('test_update@example.com');
@@ -147,7 +147,7 @@ void main() {
 					fail('Expected the password reset token to be invalidated');
 				}
 
-				final user = app.findAuthRecordByEmail('users', 'test_update@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test_update@example.com');
 
 
 				if (user.verified()) {
@@ -159,7 +159,7 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
 				if (externalAuths.length != 2) {
 					fail('Expected 2 external auths, found ${externalAuths.length}');
@@ -174,10 +174,10 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmPasswordResetRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 1},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
-				final oldTokenKey = user.tokenKey();
+				final String oldTokenKey = user.tokenKey();
 
 
 				user.setVerified(true);
@@ -197,7 +197,7 @@ void main() {
 					fail('Expected the password reset token to be invalidated');
 				}
 
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!user.verified()) {
@@ -216,7 +216,7 @@ void main() {
         body: '{\n\t\t\t\t"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsImV4cCI6MjUyNDYwNDQ2MSwidHlwZSI6InBhc3N3b3JkUmVzZXQiLCJjb2xsZWN0aW9uSWQiOiJfcGJfdXNlcnNfYXV0aF8iLCJlbWFpbCI6InRlc3RAZXhhbXBsZS5jb20ifQ.xR-xq1oHDy0D8Q4NDOAEyYKGHWd_swzoiSoL8FLFBHY",\n\t\t\t\t"password":"1234567!",\n\t\t\t\t"passwordConfirm":"1234567!"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordConfirmPasswordResetRequest().bindFunc((RecordConfirmPasswordResetRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

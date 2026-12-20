@@ -46,7 +46,7 @@ class ApiScenario {
   String url;
 
   /// body specifies the body to send with the request: a String (sent as is),
-  /// a List<int> (bytes) or a Map/List (sent as JSON). Go takes an io.Reader.
+  /// a `List<int>` (bytes) or a Map/List (sent as JSON). Go takes an io.Reader.
   ///
   /// For example: `'{"title":"abc"}'`
   Object? body;

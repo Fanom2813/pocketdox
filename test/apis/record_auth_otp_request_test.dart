@@ -29,7 +29,7 @@ void main() {
         url: '/api/collections/users/request-otp',
         body: '{"email":"test@example.com"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 				usersCol.otp.enabled = false;
@@ -89,18 +89,18 @@ void main() {
         body: '{"email":"test@example.com"}',
         delay: const Duration(milliseconds: 100),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
 				for (int i = 0; i < 10; i++) {
-					final otp = newOTP(app);
-					otp.id = 'otp_' + i.toString();
+					final OTP otp = newOTP(app);
+					otp.id = 'otp_$i';
 					otp.setCollectionRef(user.collection().id);
 					otp.setRecordRef(user.id);
 					otp.record.setPassword('123456');
 					if (i >= 8) {
-						final expiredDate = nowDateTime().addDate(-3, 0, 0);
+						final DateTimeValue expiredDate = nowDateTime().addDate(-3, 0, 0);
 						otp.record.setRaw('created', expiredDate);
 						otp.record.setRaw('updated', expiredDate);
 					}
@@ -158,7 +158,7 @@ void main() {
 				} on Object catch (e) {
 					err = e;
 				}
-				if (err != null || otps.length != 0) {
+				if (err != null || otps.isNotEmpty) {
 					fail('Expected to find 0 OTPs with sentTo ${'test@example.com'}, found ${otps.length}');
 				}
 			},
@@ -170,13 +170,13 @@ void main() {
         body: '{"email":"test@example.com"}',
         delay: const Duration(milliseconds: 100),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
 				for (int i = 0; i < 10; i++) {
-					final otp = newOTP(app);
-					otp.id = 'otp_' + i.toString();
+					final OTP otp = newOTP(app);
+					otp.id = 'otp_$i';
 					otp.setCollectionRef(user.collection().id);
 					otp.setRecordRef(user.id);
 					otp.record.setPassword('123456');
@@ -200,7 +200,7 @@ void main() {
         delay: const Duration(milliseconds: 100),
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordRequestOTPRequest().bindFunc((RecordCreateOTPRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

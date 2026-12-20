@@ -161,7 +161,7 @@ void main() {
       'demo5Records': ('demo5', <String>['la4y2w4o98acwuj', 'qjeql998mtp1azp']),
     };
 
-    for (final s in scenarios) {
+    for (final ({String? auth, List<String> defaultExpands, List<String> expected, String name, List<String> notExpected, String queryExpand, String records}) s in scenarios) {
       ApiScenario(
         name: s.name,
         sequenceFunc: (TestApp app, _Send send) async {
@@ -172,7 +172,7 @@ void main() {
             return e.next();
           });
 
-          final res = await send('GET', '/enrich?expand=${Uri.encodeQueryComponent(s.queryExpand)}');
+          final TestResponse res = await send('GET', '/enrich?expand=${Uri.encodeQueryComponent(s.queryExpand)}');
 
           final String rawStr = res.body;
           if (res.status != 200) {
@@ -302,7 +302,7 @@ void main() {
     // Go reuses one app (and the cached collection) in all sub-tests.
     final _Harness h = _Harness();
 
-    for (final s in scenarios) {
+    for (final ({bool expectError, String name, String? rule}) s in scenarios) {
       h.scenario(s.name, (TestApp app, _Call call) async {
         final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
         user.collection().authRule = s.rule;
@@ -369,7 +369,7 @@ void main() {
       ),
     ];
 
-    for (final s in scenarios) {
+    for (final ({List<String> devices, bool enabled, List<String> expectDevices, bool expectEmail, String name}) s in scenarios) {
       _Harness().scenario(s.name, (TestApp app, _Call call) async {
         final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
@@ -650,7 +650,7 @@ class _Harness {
         e.router.post('/auth-response', handler);
       },
       sequenceFunc: (TestApp app, _Send send) async {
-        final _Call call = (
+        Future<_Result> call(
           Record u,
           String authMethod, {
           String query = '',
@@ -666,7 +666,7 @@ class _Harness {
             headers: headers,
           );
           return _Result(lastErr, res.body);
-        };
+        }
         await run(app, call);
       },
     ).test();

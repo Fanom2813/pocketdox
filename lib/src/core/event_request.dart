@@ -13,6 +13,7 @@ const String requestEventKeyInfoContext = 'infoContext';
 
 /// What all events of one request share.
 class RequestState extends EventState {
+  // ignore: avoid_types_as_parameter_names
   RequestState(this.app, super.request, {super.detached});
 
   App app;

@@ -30,7 +30,7 @@ void main() {
         url: '/api/collections/users/auth-with-otp',
         body: '{"otpId":"test","password":"123456"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final usersCol = app.findCollectionByNameOrId('users');
+				final Collection usersCol = app.findCollectionByNameOrId('users');
 
 
 				usersCol.otp.enabled = false;
@@ -63,7 +63,7 @@ void main() {
         name: 'invalid request data',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (256)) + '",\n\t\t\t\t"password":"' + ('a' * (72)) + '"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (256)}",\n\t\t\t\t"password":"${'a' * (72)}"\n\t\t\t}',
         expectedStatus: 400,
         expectedContent: <String>['"data":{', '"otpId":{"code":"validation_length_out_of_range"', '"password":{"code":"validation_length_out_of_range"'],
         expectedEvents: <String, int>{'*': 0},
@@ -74,9 +74,9 @@ void main() {
         url: '/api/collections/users/auth-with-otp',
         body: '{\n\t\t\t\t"otpId":"missing",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -91,11 +91,11 @@ void main() {
         name: 'otp for different collection',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final client = app.findAuthRecordByEmail('clients', 'test@example.com');
+				final Record client = app.findAuthRecordByEmail('clients', 'test@example.com');
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(client.collection().id);
 				otp.setRecordRef(client.id);
@@ -110,11 +110,11 @@ void main() {
         name: 'otp with wrong password',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -129,16 +129,16 @@ void main() {
         name: 'expired otp with valid password',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
 				otp.record.setPassword('123456');
-				final expiredDate = nowDateTime().addDate(-3, 0, 0);
+				final DateTimeValue expiredDate = nowDateTime().addDate(-3, 0, 0);
 				otp.record.setRaw('created', expiredDate);
 				otp.record.setRaw('updated', expiredDate);
 				await app.save(otp);
@@ -151,11 +151,11 @@ void main() {
         name: 'valid otp with valid password (enabled MFA)',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -170,9 +170,9 @@ void main() {
         name: 'valid otp with valid password and empty sentTo (disabled MFA)',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
@@ -183,7 +183,7 @@ void main() {
 				user.collection().mfa.enabled = false;
 				await app.save(user.collection());
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -192,7 +192,7 @@ void main() {
 
 
 				app.onRecordAuthRequest().bindFunc((RecordAuthRequestEvent e) async {
-					final info = e.requestInfo();
+					final RequestInfo info = e.requestInfo();
 
 
 					if (info.context != requestInfoContextOTP) {
@@ -207,7 +207,7 @@ void main() {
         notExpectedContent: <String>['"meta":', '"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOTPRequest': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelValidate': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnModelDelete': 1, 'OnModelDeleteExecute': 1, 'OnModelAfterDeleteSuccess': 1, 'OnRecordValidate': 1, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateSuccess': 1, 'OnRecordDelete': 1, 'OnRecordDeleteExecute': 1, 'OnRecordAfterDeleteSuccess': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -215,7 +215,7 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
 				if (externalAuths.length != 2) {
 					fail('Expected 2 external auths, found ${externalAuths.length}');
@@ -226,9 +226,9 @@ void main() {
         name: 'valid otp with valid password and nonempty sentTo=email (disabled MFA)',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
@@ -239,7 +239,7 @@ void main() {
 				user.collection().mfa.enabled = false;
 				await app.save(user.collection());
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -248,9 +248,9 @@ void main() {
 				await app.save(otp);
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length == 0) {
+				if (externalAuths.isEmpty) {
 					fail('Expected at least one external auth');
 				}
 			},
@@ -259,7 +259,7 @@ void main() {
         notExpectedContent: <String>['"meta":', '"tokenKey"', '"password"'],
         expectedEvents: <String, int>{'*': 0, 'OnRecordAuthWithOTPRequest': 1, 'OnRecordAuthRequest': 1, 'OnRecordEnrich': 1, 'OnModelValidate': 2, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnModelDelete': 3, 'OnModelDeleteExecute': 3, 'OnModelAfterDeleteSuccess': 3, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnRecordValidate': 2, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateSuccess': 1, 'OnRecordDelete': 3, 'OnRecordDeleteExecute': 3, 'OnRecordAfterDeleteSuccess': 3, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (!user.verified()) {
@@ -267,16 +267,16 @@ void main() {
 				}
 
 
-				final otps = app.findAllOTPsByRecord(user);
+				final List<OTP> otps = app.findAllOTPsByRecord(user);
 
-				if (otps.length > 0) {
+				if (otps.isNotEmpty) {
 					fail('Expected all OTPs to be cleared, found ${otps.length}');
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected all external auths to be cleared, found ${externalAuths.length}');
 				}
 			},
@@ -285,16 +285,16 @@ void main() {
         name: 'OnRecordAuthWithOTPRequest tx body write check',
         method: 'POST',
         url: '/api/collections/users/auth-with-otp',
-        body: '{\n\t\t\t\t"otpId":"' + ('a' * (15)) + '",\n\t\t\t\t"password":"123456"\n\t\t\t}',
+        body: '{\n\t\t\t\t"otpId":"${'a' * (15)}",\n\t\t\t\t"password":"123456"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
 				user.collection().mfa.enabled = false;
 				await app.save(user.collection());
 
-				final otp = newOTP(app);
+				final OTP otp = newOTP(app);
 				otp.id = ('a' * (15));
 				otp.setCollectionRef(user.collection().id);
 				otp.setRecordRef(user.id);
@@ -302,7 +302,7 @@ void main() {
 				await app.save(otp);
 
 				app.onRecordAuthWithOTPRequest().bindFunc((RecordAuthWithOTPRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

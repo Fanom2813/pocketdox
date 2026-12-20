@@ -54,7 +54,7 @@ String _literal(String s) => jsonEncode(s).replaceAll(r'$', r'\$');
 Map<String, String> _read(String dir, String name) {
   final Map<String, String> out = <String, String>{};
   void walk(Directory d, String at, bool inModules) {
-    for (final FileSystemEntity e in d.listSync()..sort((a, b) => a.path.compareTo(b.path))) {
+    for (final FileSystemEntity e in d.listSync()..sort((FileSystemEntity a, FileSystemEntity b) => a.path.compareTo(b.path))) {
       final String base = p.basename(e.path);
       if (base.startsWith('.') || base == 'types.d.ts') continue;
       if (e is Directory) {

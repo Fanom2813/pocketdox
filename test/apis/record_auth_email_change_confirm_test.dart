@@ -3,7 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/record_model_auth.dart';
+import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:test/test.dart';
 
@@ -74,7 +74,7 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnRecordConfirmEmailChangeRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 1, 'OnModelDelete': 2, 'OnModelDeleteExecute': 2, 'OnModelAfterDeleteSuccess': 2, 'OnRecordDelete': 2, 'OnRecordDeleteExecute': 2, 'OnRecordAfterDeleteSuccess': 2},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 				if (user.verified()) {
@@ -82,14 +82,14 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length == 0) {
+				if (externalAuths.isEmpty) {
 					fail('Expected at least one external auths');
 				}
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final user = app.findAuthRecordByEmail('users', 'change@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'change@example.com');
 
 
 				if (!user.verified()) {
@@ -97,9 +97,9 @@ void main() {
 				}
 
 
-				final externalAuths = app.findAllExternalAuthsByRecord(user);
+				final List<ExternalAuth> externalAuths = app.findAllExternalAuthsByRecord(user);
 
-				if (externalAuths.length > 0) {
+				if (externalAuths.isNotEmpty) {
 					fail('Expected all external auths to be cleared, found ${externalAuths.length}');
 				}
 			},
@@ -120,7 +120,7 @@ void main() {
         body: '{\n\t\t\t\t"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsImNvbGxlY3Rpb25JZCI6Il9wYl91c2Vyc19hdXRoXyIsInR5cGUiOiJlbWFpbENoYW5nZSIsImVtYWlsIjoidGVzdEBleGFtcGxlLmNvbSIsIm5ld0VtYWlsIjoiY2hhbmdlQGV4YW1wbGUuY29tIiwiZXhwIjoyNTI0NjA0NDYxfQ.Y7mVlaEPhJiNPoIvIqbIosZU4c4lEhwysOrRR8c95iU",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordConfirmEmailChangeRequest().bindFunc((RecordConfirmEmailChangeRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

@@ -154,7 +154,7 @@ void main() {
       ),
     ];
 
-    for (final s in scenarios) {
+    for (final ({String content, bool expectError, List<String> expectTokens, bool ignoreParenthesis, bool keepEmptyTokens, bool keepSeparator, String name, List<String>? separators}) s in scenarios) {
       test(s.name, () {
         final Tokenizer tk = newFromString(s.content);
 

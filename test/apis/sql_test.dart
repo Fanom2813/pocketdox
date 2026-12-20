@@ -75,7 +75,7 @@ void main() {
         name: 'query with length equal to the limit',
         method: 'POST',
         url: '/api/sql',
-        body: '{"query":"select \'' + ('a' * 4985) + '\' as id"}',
+        body: '{"query":"select \'${'a' * 4985}\' as id"}',
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         expectedStatus: 200,
         expectedContent: <String>['"execTime":', '"affectedRows":0', '"columns":[{"name":"id","type":"","nullable":true}]', '"rows":[["aaa'],

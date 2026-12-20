@@ -4,6 +4,10 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:pocketdox/src/core/field.dart';
+
+import 'package:pocketdox/src/tools/filesystem/filesystem.dart';
+
 import '../tools/cast.dart';
 import '../tools/hook/hook.dart';
 import '../tools/osutils/env.dart';
@@ -132,7 +136,7 @@ class _StorageCleaner {
       while (_waiting.isNotEmpty) {
         final String prefix = _waiting.removeFirst();
         try {
-          final fsys = app.newFilesystem();
+          final System fsys = app.newFilesystem();
           try {
             final List<Object> failed = await fsys.deletePrefix(prefix);
             if (failed.isNotEmpty) throw AppError('failed to delete the files at $prefix');
@@ -160,5 +164,5 @@ bool _supportFiles(Model m) {
     RecordProxy() => m.proxyRecord()?.collection(),
     _ => null,
   };
-  return collection == null || collection.fields.any((f) => f is FileField);
+  return collection == null || collection.fields.any((Field f) => f is FileField);
 }

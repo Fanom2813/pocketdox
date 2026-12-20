@@ -3,6 +3,7 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
+import 'package:pocketdox/src/tools/dbx/executor.dart';
 import 'package:pocketdox/src/tools/errors.dart';
 import 'package:test/test.dart';
 
@@ -11,7 +12,7 @@ import '../support/test_app.dart';
 
 void main() {
   group('CollectionsImport', () {
-    final totalCollections = 16;
+    final int totalCollections = 16;
 
     final List<ApiScenario> scenarios = <ApiScenario>[
       ApiScenario(
@@ -41,8 +42,8 @@ void main() {
         expectedContent: <String>['"data":{', '"collections":{"code":"validation_required"'],
         expectedEvents: <String, int>{'*': 0},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final List<Collection> collections = <Collection>[for (final row in app.collectionQuery().all()) Collection.fromRow(row)];
-				final expected = totalCollections;
+				final List<Collection> collections = <Collection>[for (final DbRow row in app.collectionQuery().all()) Collection.fromRow(row)];
+				final int expected = totalCollections;
 				if (collections.length != expected) {
 					fail('Expected $expected collections, got ${collections.length}');
 				}
@@ -59,8 +60,8 @@ void main() {
         notExpectedContent: <String>['Raw error:'],
         expectedEvents: <String, int>{'*': 0, 'OnCollectionsImportRequest': 1, 'OnCollectionCreate': 2, 'OnCollectionCreateExecute': 2, 'OnCollectionAfterCreateError': 2, 'OnModelCreate': 2, 'OnModelCreateExecute': 2, 'OnModelAfterCreateError': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final List<Collection> collections = <Collection>[for (final row in app.collectionQuery().all()) Collection.fromRow(row)];
-				final expected = totalCollections;
+				final List<Collection> collections = <Collection>[for (final DbRow row in app.collectionQuery().all()) Collection.fromRow(row)];
+				final int expected = totalCollections;
 				if (collections.length != expected) {
 					fail('Expected $expected collections, got ${collections.length}');
 				}
@@ -81,8 +82,8 @@ void main() {
 				});
 			},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final List<Collection> collections = <Collection>[for (final row in app.collectionQuery().all()) Collection.fromRow(row)];
-				final expected = totalCollections;
+				final List<Collection> collections = <Collection>[for (final DbRow row in app.collectionQuery().all()) Collection.fromRow(row)];
+				final int expected = totalCollections;
 				if (collections.length != expected) {
 					fail('Expected $expected collections, got ${collections.length}');
 				}
@@ -97,9 +98,9 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnCollectionsImportRequest': 1, 'OnCollectionCreate': 3, 'OnCollectionCreateExecute': 3, 'OnCollectionAfterCreateSuccess': 3, 'OnModelCreate': 3, 'OnModelCreateExecute': 3, 'OnModelAfterCreateSuccess': 3},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final List<Collection> collections = <Collection>[for (final row in app.collectionQuery().all()) Collection.fromRow(row)];
+				final List<Collection> collections = <Collection>[for (final DbRow row in app.collectionQuery().all()) Collection.fromRow(row)];
 
-				final expected = totalCollections + 3;
+				final int expected = totalCollections + 3;
 				if (collections.length != expected) {
 					fail('Expected $expected collections, got ${collections.length}');
 				}
@@ -125,16 +126,16 @@ void main() {
         expectedStatus: 204,
         expectedEvents: <String, int>{'*': 0, 'OnCollectionsImportRequest': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnCollectionCreate': 1, 'OnCollectionCreateExecute': 1, 'OnCollectionAfterCreateSuccess': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnCollectionUpdate': 1, 'OnCollectionUpdateExecute': 1, 'OnCollectionAfterUpdateSuccess': 1, 'OnModelDelete': 14, 'OnModelAfterDeleteSuccess': 14, 'OnModelDeleteExecute': 14, 'OnCollectionDelete': 9, 'OnCollectionDeleteExecute': 9, 'OnCollectionAfterDeleteSuccess': 9, 'OnRecordAfterDeleteSuccess': 5, 'OnRecordDelete': 5, 'OnRecordDeleteExecute': 5},
         afterTestFunc: (TestApp app, TestResponse res) async {
-				final List<Collection> collections = <Collection>[for (final row in app.collectionQuery().all()) Collection.fromRow(row)];
+				final List<Collection> collections = <Collection>[for (final DbRow row in app.collectionQuery().all()) Collection.fromRow(row)];
 
-				var systemCollections = 0;
-				for (final c in collections) {
+				int systemCollections = 0;
+				for (final Collection c in collections) {
 					if (c.system) {
 						systemCollections++;
 					}
 				}
 
-				final expected = systemCollections + 2;
+				final int expected = systemCollections + 2;
 				if (collections.length != expected) {
 					fail('Expected $expected collections, got ${collections.length}');
 				}
@@ -148,7 +149,7 @@ void main() {
         headers: <String, String>{'Authorization': 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InN5d2JoZWNuaDQ2cmhtMCIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoicGJjXzMxNDI2MzU4MjMiLCJleHAiOjI1MjQ2MDQ0NjEsInJlZnJlc2hhYmxlIjp0cnVlfQ.UXgO3j-0BumcugrFjbd7j0M4MQvbrLggLlcu_YNGjoY'},
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onCollectionsImportRequest().bindFunc((CollectionsImportRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {

@@ -1,5 +1,6 @@
 // Ported from: examples/base/main.go
 import 'package:path/path.dart' as p;
+import 'package:pocketdox/src/cmd/command.dart';
 
 import 'package:pocketdox/src/serve.dart';
 import 'package:pocketdox/app/services/static_files.service.dart';
@@ -36,7 +37,7 @@ Future<void> runPocketBase(
   // Optional plugin flags:
   // ---------------------------------------------------------------
 
-  final flags = app.rootCmd.persistentFlags
+  final FlagSet flags = app.rootCmd.persistentFlags
     ..stringVar('hooksDir', '', 'the directory with the JS app hooks')
     ..boolVar('hooksWatch', true, 'reload the JS app hooks on pb_hooks file change')
     ..intVar('hooksPool', 15, 'has no effect, the JS app hooks have no limit of parallel executions')

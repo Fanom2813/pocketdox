@@ -84,7 +84,7 @@ void main() {
         body: '{\n\t\t\t\t"identity":"test@example.com",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				app.onRecordAuthWithPasswordRequest().bindFunc((RecordAuthWithPasswordRequestEvent e) async {
-					final original = e.app;
+					final App original = e.app;
 					return await e.app.runInTransaction((App txApp) async {
 						e.app = txApp;
 						try {
@@ -116,7 +116,7 @@ void main() {
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 
 				app.onRecordAuthRequest().bindFunc((RecordAuthRequestEvent e) async {
-					final info = e.requestInfo();
+					final RequestInfo info = e.requestInfo();
 
 
 					if (info.context != requestInfoContextPasswordAuth) {
@@ -147,7 +147,7 @@ void main() {
         url: '/api/collections/clients/auth-with-password',
         body: '{\n\t\t\t\t"identity":"username_as_email@example.com",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final record = app.findAuthRecordByEmail('clients', 'test@example.com');
+				final Record record = app.findAuthRecordByEmail('clients', 'test@example.com');
 
 
 				record.set('username', 'username_as_email@example.com');
@@ -219,11 +219,11 @@ void main() {
         afterTestFunc: (TestApp app, TestResponse res) async {
 				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final mfas = app.findAllMFAsByRecord(user);
+				final List<MFA> mfas = app.findAllMFAsByRecord(user);
 
 
 				{
-final Object? v = mfas.length;
+final Object v = mfas.length;
 if (v != 1) {
 					fail('Expected 1 mfa record to be created, got $v');
 				}}
@@ -233,13 +233,13 @@ if (v != 1) {
         name: 'with mfa second auth check',
         method: 'POST',
         url: '/api/collections/users/auth-with-password',
-        body: '{\n\t\t\t\t"mfaId": "' + ('a' * (15)) + '",\n\t\t\t\t"identity":"test@example.com",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
+        body: '{\n\t\t\t\t"mfaId": "${'a' * (15)}",\n\t\t\t\t"identity":"test@example.com",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final user = app.findAuthRecordByEmail('users', 'test@example.com');
+				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
 
 
-				final mfa = newMFA(app);
+				final MFA mfa = newMFA(app);
 				mfa.id = ('a' * (15));
 				mfa.setCollectionRef(user.collection().id);
 				mfa.setRecordRef(user.id);
@@ -257,7 +257,7 @@ if (v != 1) {
         url: '/api/collections/users/auth-with-password',
         body: '{\n\t\t\t\t"identity":"test@example.com",\n\t\t\t\t"password":"1234567890"\n\t\t\t}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-				final users = app.findCollectionByNameOrId('users');
+				final Collection users = app.findCollectionByNameOrId('users');
 
 
 				users.mfa.enabled = true;
@@ -272,11 +272,11 @@ if (v != 1) {
         afterTestFunc: (TestApp app, TestResponse res) async {
 				final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
-				final mfas = app.findAllMFAsByRecord(user);
+				final List<MFA> mfas = app.findAllMFAsByRecord(user);
 
 
 				{
-final Object? v = mfas.length;
+final Object v = mfas.length;
 if (v != 0) {
 					fail('Expected no mfa records to be created, got $v');
 				}}
