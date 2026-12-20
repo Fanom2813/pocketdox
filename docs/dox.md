@@ -105,6 +105,8 @@ class PostController {
 
 - `PocketProvider.app` is the app of the isolate that runs the code, with the current collections. It ignores the API
   rules, like `$app` in a hook. So check in your controller who may see the data.
+- Errors of your controllers are answered in the format of PocketBase. Throw `newNotFoundError('No such post.')` or another
+  `ApiError` for your own text. A missing record gives 404, a failed validation its field errors, any other error 500.
 - `PocketServer` is the native server of Dox with upload limits that follow your collections.
 - `PocketConfig` takes `container`, `providers`, `globalMiddleware`, `session`, `cache` and more, as `AppConfig` does.
   Set `appKey` when you use sessions or signed links, else it is a new one after each start.

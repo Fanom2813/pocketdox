@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:pocketdox/pocketdox.dart' hide Route, Router, RouterGroup;
 import 'package:pocketdox/pocketdox.dart' as pb show Router;
 import 'package:pocketdox/src/http/dox_routes.dart';
+import 'package:pocketdox/src/tools/dbx/dbx.dart' show NoRowsException;
+import 'package:pocketdox/src/tools/validation/validation.dart' show ValidationError, ValidationErrors;
 import 'package:test/test.dart';
 
 import '../support/test_app.dart' show tempDirClone, testDataDir;
@@ -23,6 +25,17 @@ class _PostController {
   static Object show(int id) => <String, Object?>{'id': id};
 }
 
+/// What a controller of the app can throw.
+final Map<String, Object> _failures = <String, Object>{
+  'api': newForbiddenError('Not for you.', <String, Object?>{'title': const ValidationError('my_code', 'my message')}),
+  'wrapped': AppError('secret', newNotFoundError('No such post.')),
+  'rows': const NoRowsException(),
+  'invalid': ValidationErrors(<String, Object>{'title': const ValidationError('my_code', 'my message')}),
+  'dto': ValidationException(message: <String, Object?>{'title': 'The title is required'}),
+  'exception': const FormatException('secret'),
+  'bug': StateError('secret'),
+};
+
 class _ApiRouter extends Router {
   @override
   String get prefix => 'api';
@@ -32,6 +45,7 @@ class _ApiRouter extends Router {
     Route.get('/posts', _PostController.index);
     Route.get('/posts/{id}', _PostController.show);
     Route.get('/health', (DoxRequest req) => 'my own health');
+    Route.get('/fail/{kind}', (DoxRequest req) => throw _failures[req.param['kind']]!);
   }
 }
 
@@ -120,6 +134,41 @@ void main() {
     expect(Route().routes.length, before);
     expect(Route().fallbacks, hasLength(1));
     await expectAll();
+  });
+
+  test('an error of a controller of the app is answered as PocketBase does', () async {
+    const Map<String, Object?> none = <String, Object?>{};
+    const Map<String, Object?> field = <String, Object?>{
+      'title': <String, Object?>{'code': 'my_code', 'message': 'My message.'},
+    };
+    const String wrong = 'Something went wrong while processing your request.';
+    for (final (String kind, int status, String message, Map<String, Object?> data)
+        in <(String, int, String, Map<String, Object?>)>[
+          ('api', 403, 'Not for you.', field),
+          ('wrapped', 404, 'No such post.', none),
+          ('rows', 404, "The requested resource wasn't found.", none),
+          ('invalid', 400, wrong, field),
+          ('dto', 422, 'Unprocessable Entity.', const <String, Object?>{
+            'title': <String, Object?>{'code': 'validation_failed', 'message': 'The title is required.'},
+          }),
+          ('exception', 500, wrong, none),
+          ('bug', 500, wrong, none),
+        ]) {
+      final TestResponse res = await get('/api/fail/$kind');
+      expect(res.status, status, reason: '$kind: ${res.body}');
+      expect(jsonDecode(res.body), <String, Object?>{'data': data, 'message': message, 'status': status}, reason: kind);
+    }
+  });
+
+  test('only an error of the server is reported', () {
+    final List<Object> reported = <Object>[];
+    void listen(Object error, StackTrace stack) => reported.add(error);
+    ExceptionHandler.listen(listen);
+    addTearDown(() => ExceptionHandler.removeListener(listen));
+    for (final Object error in _failures.values) {
+      const PocketExceptionHandler().report(error, StackTrace.empty);
+    }
+    expect(reported, <Object>[_failures['exception']!, _failures['bug']!]);
   });
 
   test('the app is in the container', () => expect(Dox().ioc.get<BaseApp>(), same(PocketProvider.app)));

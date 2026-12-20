@@ -78,13 +78,14 @@ ApiError newTooManyRequestsError([String message = '', Object? data]) =>
     ApiError(429, message == '' ? 'Too Many Requests.' : message, data);
 
 /// Wraps [err] into an ApiError instance (if not already).
-ApiError toApiError(Object err) {
+ApiError toApiError(Object err) => knownApiError(err) ?? newBadRequestError('', err);
+
+/// The ApiError in [err], or a 404 one for a missing record or file. Null for any other error.
+ApiError? knownApiError(Object err) {
   final ApiError? api = errorAs<ApiError>(err);
   if (api != null) return api;
-  if (errorAs<NoRowsException>(err) != null || errorAs<PathNotFoundException>(err) != null) {
-    return newNotFoundError('', err);
-  }
-  return newBadRequestError('', err);
+  final bool missing = errorAs<NoRowsException>(err) != null || errorAs<PathNotFoundException>(err) != null;
+  return missing ? newNotFoundError('', err) : null;
 }
 
 Map<String, Object?> _safeErrorsData(Object? data) {
