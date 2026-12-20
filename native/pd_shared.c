@@ -309,13 +309,11 @@ PD_API int64_t pd_raise_open_files(void) {
   if (sysctl(mib, 2, &maxPerProc, &size, NULL, 0) == 0 && maxPerProc > 0 && (want == RLIM_INFINITY || want > (rlim_t)maxPerProc))
     want = (rlim_t)maxPerProc;
 #endif
-  if (want == RLIM_INFINITY || want > rl.rlim_cur) {
+  // only up: never lower the limit
+  if (rl.rlim_cur != RLIM_INFINITY && (want == RLIM_INFINITY || want > rl.rlim_cur)) {
     struct rlimit raised = rl;
     raised.rlim_cur = want;
-    if (raised.rlim_cur > rl.rlim_cur || rl.rlim_cur != RLIM_INFINITY) {
-      if (raised.rlim_cur != RLIM_INFINITY && raised.rlim_cur < rl.rlim_cur) raised.rlim_cur = rl.rlim_cur; // never lower
-      (void)setrlimit(RLIMIT_NOFILE, &raised);
-    }
+    (void)setrlimit(RLIMIT_NOFILE, &raised);
   }
   return pd_open_files();
 #endif

@@ -332,22 +332,26 @@ class WriteDb implements DbExecutor {
     }
   }
 
-  /// Whether [sql] goes to the concurrent connection.
+  /// Whether [sql] goes to the concurrent (reader) connection.
   ///
-  /// Like the dualDBBuilder.NewQuery of Go this only checks the (case insensitive) SELECT or WITH prefix,
-  /// so a WITH ... INSERT/UPDATE/DELETE is not routed to the write connection.
+  /// Go's dualDBBuilder.NewQuery sends every statement with a (case insensitive) SELECT or WITH prefix there.
+  /// Dart: a WITH goes there only when it is read-only. A WITH ... INSERT/UPDATE/DELETE on the reader would wait
+  /// inside of SQLite for the busy timeout and block the whole isolate (in Go only a goroutine waits), and when the
+  /// open write transaction belongs to this isolate it could never finish. So it takes the write lock like any write.
   bool isConcurrent(String sql) {
     int i = 0;
     while (i < sql.length && _isSpace(sql.codeUnitAt(i))) {
       i++;
     }
-    return sql.startsWith(_selectOrWith, i);
+    if (sql.startsWith(_select, i)) return true;
+    return sql.startsWith(_with, i) && _reader.isReadOnly(sql);
   }
 
   static bool _isSpace(int c) => c == 0x20 || (c >= 0x09 && c <= 0x0D) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
       (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
 
-  static final RegExp _selectOrWith = RegExp(r'select|with', caseSensitive: false);
+  static final RegExp _select = RegExp('select', caseSensitive: false);
+  static final RegExp _with = RegExp('with', caseSensitive: false);
 
   @override
   FutureOr<int> execute(String sql, List<Object?> params) =>
@@ -357,7 +361,7 @@ class WriteDb implements DbExecutor {
   /// Use [run] for a statement that writes and returns rows.
   @override
   QueryRows query(String sql, List<Object?> params) {
-    // (like Go every SELECT/WITH goes to the concurrent connection; the read-only check adds the PRAGMAs and such)
+    // (the read-only check adds the PRAGMAs and such to the SELECT/WITH of Go)
     if (isConcurrent(sql) || _reader.isReadOnly(sql)) return _reader.query(sql, params);
     if (_busy) {
       throw DbError.locked();

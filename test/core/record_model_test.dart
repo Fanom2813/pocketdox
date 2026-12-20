@@ -1275,7 +1275,7 @@ void main() {
           ),
           (
             collection: colAuth,
-            expected: '{"email":"test_email","emailVisibility":1,"field1":"test","field2":"test.png","field3":["test1","test2"],"field4":["test11","test12"],"id":"test_id","password":"_TEST_","tokenKey":"test_tokenKey","verified":0}',
+            expected: '{"email":"test_email","emailVisibility":true,"field1":"test","field2":"test.png","field3":["test1","test2"],"field4":["test11","test12"],"id":"test_id","password":"_TEST_","tokenKey":"test_tokenKey","verified":false}',
           ),
         ];
 
@@ -1303,8 +1303,7 @@ void main() {
 
         final Map<String, Object?> result = record.dbExport(app);
 
-        // Dart: the driver value of the bool fields is already the SQLite integer (emailVisibility 1, verified 0)
-        // and of the multi value fields the JSON text for the db,
+        // Dart: the driver value of the multi value fields is already the JSON text for the db,
         // Go has a JSON array type that is marshaled as an array
         final String rawStr = deterministicJson(<String, Object?>{
           for (final MapEntry<String, Object?> e in result.entries)

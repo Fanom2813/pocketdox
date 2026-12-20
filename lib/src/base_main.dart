@@ -8,6 +8,7 @@ import 'core/serve_event.dart';
 import 'plugins/ghupdate/ghupdate.dart';
 import 'plugins/jsvm/jsvm.dart';
 import 'plugins/migratecmd/migratecmd.dart';
+import 'native/bindings.dart' show raiseOpenFiles;
 import 'pocketbase.dart';
 import 'tools/hook/hook.dart';
 
@@ -46,6 +47,10 @@ Future<void> runPocketBase(
   Map<String, String> embedded = const <String, String>{},
   GithubUpdateConfig? update,
 }) async {
+  // Go raises the soft limit of open files at the start of every program, so does this (it belongs to the process,
+  // so once in the main isolate is enough). Before the server binds and the databases open.
+  raiseOpenFiles();
+
   final PocketBase app = PocketBase(args);
 
   // ---------------------------------------------------------------

@@ -3,6 +3,7 @@ import '../tools/auth/auth.dart' as auth;
 import '../tools/cast.dart';
 import '../tools/list/list.dart';
 import '../tools/security/security.dart';
+import '../tools/types/json_raw.dart' show goJsonValue;
 import '../tools/validation/is.dart' as is_;
 import '../tools/validation/validation.dart' as validation;
 import 'collection_model.dart';
@@ -577,7 +578,8 @@ class OAuth2ProviderConfig implements validation.Validatable {
     'tokenURL': tokenURL,
     'userInfoURL': userInfoURL,
     'displayName': displayName,
-    'extra': extra,
+    // a Go map: its keys (also of the nested maps) are sorted, while the struct fields keep their order
+    'extra': goJsonValue(extra),
   };
 
   /// Validate makes OAuth2ProviderConfig validatable by implementing [validation.Validatable] interface.

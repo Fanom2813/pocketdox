@@ -233,8 +233,8 @@ abstract interface class RecordInterceptor {
 
 /// The SQLite form of a prepared field value.
 Object? toDriverValue(Object? v) => switch (v) {
-  null || String() || num() => v,
-  bool() => v ? 1 : 0,
+  // (a bool as Go's DBExport gives it, the SQLite binding stores it as 1/0)
+  null || String() || num() || bool() => v,
   Valuer() => v.value(),
   List<Object?>() || Map<Object?, Object?>() => encodeJson(v),
   _ => jsonEncode(v),
