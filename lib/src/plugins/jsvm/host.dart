@@ -578,6 +578,11 @@ class ScriptHost {
     if (o is Function) return _marker('f', <String, Object?>{'i': id});
     // a record comes with its plain values, so that reading them needs no call
     if (o is Record) return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name, 's': recordSnapshot(o)});
+    // an event comes with its properties: a handler reads them, mostly e.record
+    if (o is Event) {
+      final HostType<Object> t = typeOf(o);
+      return _marker('r', <String, Object?>{'i': id, 't': t.name, 'p': t.call(this, o, '.', Args.none(this))});
+    }
     return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name});
   }
 
