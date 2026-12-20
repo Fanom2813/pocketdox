@@ -140,6 +140,68 @@ void main() {
     });
   });
 
+  // Dart only: in Go each of these writes goes to the socket, so the first status stays and the bodies are joined.
+  group('several writes', () {
+    Future<String> bodyOf(ResponseWriter w) async => switch (w.body) {
+      null => '',
+      final String s => s,
+      final Stream<List<int>> s => utf8.decode(await s.expand((List<int> b) => b).toList()),
+      final List<int> b => utf8.decode(b),
+      final Object o => jsonEncode(o),
+    };
+    Stream<List<int>> stream(String s) => Stream<List<int>>.value(utf8.encode(s));
+    final Map<String, (void Function(ResponseWriter w), int, String)> scenarios =
+        <String, (void Function(ResponseWriter w), int, String)>{
+          'status, then a body': ((ResponseWriter w) => w..writeHeader(201)..send(200, 'x'), 201, 'x'),
+          'status, then json': ((ResponseWriter w) => w..writeHeader(201)..send(200, const JsonBody(<int>[1])), 201, '[1]'),
+          'write, then a body': ((ResponseWriter w) => w..write('a')..send(201, 'b'), 200, 'ab'),
+          'a body, then write': ((ResponseWriter w) => w..send(201, 'a')..write('b'), 201, 'ab'),
+          'two bodies': ((ResponseWriter w) => w..send(200, 'a')..send(400, const JsonBody(<int>[1])), 200, 'a[1]'),
+          'json, then write': ((ResponseWriter w) => w..send(200, const JsonBody(<int>[1]))..write('b'), 200, '[1]b'),
+          'a stream in the middle': (
+            (ResponseWriter w) => w..write('a')..send(200, stream('b'))..write('c')..send(200, stream('d')),
+            200,
+            'abcd',
+          ),
+          'no body for 204': ((ResponseWriter w) => w..writeHeader(204)..send(200, 'x')..write('y'), 204, ''),
+        };
+    scenarios.forEach((String name, (void Function(ResponseWriter w), int, String) s) {
+      test(name, () async {
+        final ResponseWriter w = ResponseWriter();
+        s.$1(w);
+        expect(w.status(), s.$2);
+        expect(await bodyOf(w), s.$3);
+      });
+    });
+
+    _eventTest(
+      'over HTTP',
+      (RequestEvent e) {
+        e.response.writeHeader(201);
+        e.json(200, <String, Object?>{'a': 1});
+        e.response.write('!');
+      },
+      check: (TestResponse res) {
+        expect(res.status, 201);
+        expect(res.body, '{"a":1}!');
+      },
+    );
+
+    _eventTest(
+      'after a flush',
+      (RequestEvent e) async {
+        e.response.write('a');
+        await e.flush();
+        e.string(400, 'b');
+        e.stream(400, 'text/plain', stream('c'));
+      },
+      check: (TestResponse res) {
+        expect(res.status, 200);
+        expect(res.body, 'abc');
+      },
+    );
+  });
+
   group('EventStatus', () {
     test('non-written', () {
       expect(ResponseWriter().status(), 0);

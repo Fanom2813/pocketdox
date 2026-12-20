@@ -74,17 +74,73 @@ class ResponseWriter {
     if (_status == 0) _status = status;
   }
 
-  /// Sets the whole body: a String, bytes, a stream, or a value that Dox writes as JSON.
+  /// Writes a whole body: a String, bytes, a stream, or a value that Dox writes as JSON.
+  ///
+  /// Like in Go the first status stays, and a body after another one is added to it.
   void send(int status, Object? body) {
-    if (written()) return;
-    _status = status;
-    _body = body;
+    writeHeader(status);
+    if (body == null) return;
+    // the usual case: the only body, which Dox can write without a copy
+    if (!_streaming && _body == null && _bytes == null && _allowsBody) {
+      _body = body;
+    } else {
+      _append(body);
+    }
   }
 
   /// Adds bytes or text to the body.
   void write(Object data) {
     writeHeader(200);
-    (_bytes ??= BytesBuilder(copy: false)).add(data is String ? utf8.encode(data) : data as List<int>);
+    _append(data);
+  }
+
+  /// These have no body in HTTP, so Go refuses to write one.
+  bool get _allowsBody => _status != 204 && _status != 304;
+
+  void _append(Object data) {
+    if (_hijacked || !_allowsBody) return;
+    final Object? first = _body;
+    if (data is Stream<List<int>> || first is Stream<List<int>>) {
+      final Uint8List? start = _bytes?.takeBytes();
+      _bytes = null;
+      _body = _joined(<Object>[?first, ?start, data]);
+      return;
+    }
+    final BytesBuilder bytes = _bytes ??= BytesBuilder(copy: false);
+    if (first != null) {
+      _body = null;
+      bytes.add(_toBytes(first));
+    }
+    bytes.add(_toBytes(data));
+  }
+
+  static List<int> _toBytes(Object data) => switch (data) {
+    String() => utf8.encode(data),
+    List<int>() => data,
+    _ => JSON.bytes(data),
+  };
+
+  static Stream<List<int>> _joined(List<Object> parts) async* {
+    for (final Object part in parts) {
+      if (part is Stream<List<int>>) {
+        yield* part;
+      } else {
+        yield _toBytes(part);
+      }
+    }
+  }
+
+  /// Gives what is written so far to the connection.
+  Future<void> _drain(HttpResponse res) async {
+    final Object? body = _bytes?.takeBytes() ?? _body;
+    _bytes = null;
+    _body = null;
+    if (body is Stream<List<int>>) {
+      await res.addStream(body);
+    } else if (body != null) {
+      final List<int> bytes = _toBytes(body);
+      if (bytes.isNotEmpty) res.add(bytes);
+    }
   }
 
   /// Flush sends the head and everything that is written so far. The handler goes on, and what it writes
@@ -102,8 +158,7 @@ class ResponseWriter {
       res.statusCode = _status;
       _header.forEach(res.headers.set);
     }
-    final List<int>? bytes = _bytes?.takeBytes();
-    if (bytes != null && bytes.isNotEmpty) res.add(bytes);
+    await _drain(res);
     await res.flush();
   }
 
@@ -130,9 +185,8 @@ class ResponseWriter {
   Future<void> end() async {
     if (_hijacked) return;
     final HttpResponse res = _request!.httpRequest.response;
-    final List<int>? bytes = _bytes?.takeBytes();
-    if (bytes != null && bytes.isNotEmpty) res.add(bytes);
     try {
+      await _drain(res);
       await res.close();
     } on IOException {
       // the client is gone

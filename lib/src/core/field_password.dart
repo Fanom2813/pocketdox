@@ -159,7 +159,10 @@ class PasswordField extends Field implements GetterFinder, SetterFinder, RecordI
   @override
   GetterFunc? findGetter(String key) {
     if (key == name) return (Record record) => passwordValue(record).plain;
-    if (key == '$name:hash') return (Record record) => passwordValue(record).hash;
+    if (key == '$name:hash') {
+      // (Go has the hash right after the password is set. Only a hook that reads it before the save waits for it here.)
+      return (Record record) => (passwordValue(record)..ensureHashSync()).hash;
+    }
     return null;
   }
 
@@ -208,7 +211,9 @@ class PasswordFieldValue {
     if (text == null) return null;
     return _hashing ??= () async {
       try {
-        hash = await Hash.makeAsync(text, rounds: _cost);
+        final String made = await Hash.makeAsync(text, rounds: _cost);
+        // (a hook can have asked for the hash in the meantime, and that one must stay)
+        if (_pending != null) hash = made;
         _pending = null;
       } finally {
         _hashing = null;

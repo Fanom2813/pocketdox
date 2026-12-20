@@ -1,10 +1,14 @@
 // Ported from: core/field_password_test.go
 
+import 'dart:async';
+
 import 'package:pocketdox/src/core/field.dart';
 import 'package:pocketdox/src/core/field_password.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/record_model.dart';
+import 'package:pocketdox/src/core/record_model_auth.dart';
+import 'package:pocketdox/src/core/record_query.dart';
 import 'package:pocketdox/src/tools/types/types.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:test/test.dart';
@@ -606,5 +610,50 @@ void main() {
         }
       });
     }
+  });
+
+  // Dart only: Go makes the hash when the password is set, Dart on another isolate before the save
+  group('the hash before a save', () {
+    late TestApp app;
+    setUp(() async => app = await newTestApp());
+    tearDown(() => app.cleanup());
+
+    test('can be read right after the password is set, and is the one that is saved', () async {
+      final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
+      final String before = user.getString('password:hash');
+
+      user.setPassword('new_password_1');
+      final String first = user.getString('password:hash');
+      expect(first, startsWith(r'$2'));
+      expect(first, isNot(before));
+      expect(user.getString('password:hash'), first);
+
+      user.setPassword('new_password_2');
+      final String second = user.getString('password:hash');
+      expect(second, isNot(first));
+
+      await app.save(user);
+      final Record saved = app.findAuthRecordByEmail('users', 'test@example.com');
+      expect(saved.getString('password:hash'), second);
+      expect(await saved.validatePassword('new_password_2'), isTrue);
+    });
+
+    test('stays the same when a hook reads it during the hashing', () async {
+      final PasswordFieldValue v = PasswordFieldValue.plain('abc', 4);
+      final FutureOr<void> hashing = v.ensureHash();
+      v.ensureHashSync();
+      final String read = v.hash;
+      await hashing;
+      expect(v.hash, read);
+      expect(v.isPending, isFalse);
+    });
+
+    test('is empty for an empty or too long password', () {
+      final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
+      user.set('password', '');
+      expect(user.getString('password:hash'), '');
+      user.set('password', 'a' * 80);
+      expect(user.getString('password:hash'), '');
+    });
   });
 }
