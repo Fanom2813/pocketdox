@@ -10,12 +10,12 @@ import 'dart:typed_data';
 
 import 'package:dox_core/dox_core.dart' show RequestFile;
 
-import '../../apis/middlewares.dart' as apis;
-import '../../apis/middlewares_body_limit.dart' as apis;
-import '../../apis/middlewares_gzip.dart' as apis;
-import '../../apis/record_auth_response.dart' as apis;
-import '../../apis/record_helpers.dart' as apis;
-import '../../apis/static.dart' as apis;
+import 'package:pocketdox/app/http/middleware/default.middleware.dart' as apis;
+import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart' as apis;
+import 'package:pocketdox/app/http/middleware/gzip.middleware.dart' as apis;
+import 'package:pocketdox/app/services/record_auth_response.dart' as apis;
+import 'package:pocketdox/app/services/record_helpers.dart' as apis;
+import 'package:pocketdox/app/services/static_files.dart' as apis;
 import '../../core/base.dart';
 import '../../core/db_connect.dart' show executeResult;
 import '../../core/db_model.dart';

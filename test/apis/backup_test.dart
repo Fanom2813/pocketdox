@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dox_core/testing.dart' show TestResponse;
-import 'package:pocketdox/src/apis/middlewares_body_limit.dart';
+import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/serve_event.dart';

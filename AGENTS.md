@@ -11,9 +11,10 @@ Reference material (read only, never edit):
 
 ## Hard rules
 1. **Same behaviour as PocketBase**: routes, status codes, JSON, messages, filters, tokens, hook names.
-2. **Built the Dox way**: routes in `lib/routes`, controllers in `lib/app/http/controllers`, middleware in
-   `lib/app/http/middleware`, per-isolate setup in `lib/providers`, config in `lib/config`,
-   one `ExceptionHandler`, `DoxTestClient` for HTTP tests. Use a Dox package when it can give the PocketBase behaviour.
+2. **Built the Dox way** (docs/dox.md has the map): every API route is in `lib/routes/api.dart`, its code in a
+   `*.controller.dart` in `lib/app/http/controllers`, middleware in `lib/app/http/middleware`, what controllers share in
+   `lib/app/services`, the start and stop of each isolate in `lib/providers`, options in `lib/config`, HTTP tests with
+   `DoxTestClient`. Use a Dox package when it can give the PocketBase behaviour. No HTTP in `lib/src/core`.
 3. **Never block the isolate.** No `*Sync` file or process calls in request code, no sync bcrypt
    (`Hash.makeAsync`/`verifyAsync`), heavy CPU work through `Dox().compute`. Stream files, do not load them.
    SQLite queries are the one exception: they run on the isolate's own connection.
@@ -30,6 +31,11 @@ Reference material (read only, never edit):
 - Each ported file starts with one line per upstream file:
   `// Ported from: core/db_tx.go` when complete, or
   `// Partial port of: core/db_tx.go (missing: foo, bar)`.
+- In `lib/src` the files and folders are the ones of Go. In `lib/app` they have the names of Dox, and the first line
+  says which Go files they come from. Files of `lib/app`, `lib/config`, `lib/providers` and `lib/routes` use
+  `package:pocketdox/...` imports.
+- A hook that writes several times, or a state that isolates share, needs a test. `test/apis/isolates_test.dart` runs a
+  real server with three isolates.
 - Go `(value, error)` becomes a return value plus a thrown exception. Go `nil` slices and maps become empty ones
   unless the JSON output shows `null`.
 - Go `time`, regex and number formatting differ from Dart. Check the Go behaviour, do not assume.

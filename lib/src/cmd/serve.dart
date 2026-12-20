@@ -1,7 +1,7 @@
 // Ported from: cmd/serve.go
 import 'dart:async';
 
-import '../apis/serve.dart';
+import 'package:pocketdox/src/serve.dart';
 import '../core/base.dart';
 import 'command.dart';
 

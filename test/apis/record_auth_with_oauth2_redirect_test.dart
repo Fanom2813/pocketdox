@@ -6,9 +6,9 @@ import 'package:pocketdox/src/core/serve_event.dart';
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:pocketdox/src/apis/realtime.dart';
-import 'package:pocketdox/src/apis/record_auth.dart';
-import 'package:pocketdox/src/apis/record_auth_with_oauth2_redirect.dart';
+import 'package:pocketdox/app/http/controllers/realtime.controller.dart';
+import 'package:pocketdox/app/services/record_auth.dart';
+import 'package:pocketdox/app/http/controllers/auth/oauth2_redirect.controller.dart';
 import 'package:pocketdox/src/tools/subscriptions/client.dart';
 import 'package:pocketdox/src/tools/subscriptions/message.dart';
 import 'package:test/test.dart';

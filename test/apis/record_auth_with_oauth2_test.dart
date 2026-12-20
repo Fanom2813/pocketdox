@@ -17,7 +17,7 @@ import 'package:pocketdox/src/core/record_model_auth.dart';
 import 'package:pocketdox/src/tools/auth/auth.dart';
 import 'package:pocketdox/src/tools/auth/base_provider.dart';
 import 'package:pocketdox/src/tools/errors.dart';
-import 'package:pocketdox/src/apis/record_auth.dart';
+import 'package:pocketdox/app/services/record_auth.dart';
 import 'package:pocketdox/src/tools/dbutils/index.dart';
 import 'package:test/test.dart';
 

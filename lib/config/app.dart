@@ -1,0 +1,59 @@
+// Dart only: the Dox config of PocketDox.
+import 'dart:io';
+import 'dart:math';
+
+import 'package:dox_core/dox_core.dart';
+
+import 'package:pocketdox/app/exception_handler.dart';
+import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart' show maxRequestBody;
+import 'package:pocketdox/providers/pocket_provider.dart';
+import 'package:pocketdox/routes/pocket_router.dart';
+import 'package:pocketdox/src/tools/security/security.dart';
+
+/// The config of a Dox app with PocketDox in it. Your own [routers], [providers] and [container] work as in every
+/// Dox app, and your routes win over the ones of PocketDox. See docs/dox.md.
+class PocketConfig extends AppConfig {
+  PocketConfig({
+    PocketProvider? provider,
+    List<DoxProvider> providers = const <DoxProvider>[],
+    List<Router> routers = const <Router>[],
+    String? appKey,
+    super.host,
+    int port = 0,
+    int? isolates,
+    String? certificatePath,
+    String? keyPath,
+    super.container,
+    super.globalMiddleware,
+    super.dtos,
+    super.validationMessages,
+    super.cors,
+    super.logger,
+    super.cache,
+    super.session,
+    super.openApi,
+    super.webSocketAllowedOrigins,
+    super.exceptionHandler = const PocketExceptionHandler(),
+    // higher defaults to accommodate large file uploads/downloads
+    super.bodyTimeout = const Duration(minutes: 5),
+    super.shutdownTimeout = const Duration(seconds: 1),
+  }) : super(
+         // Dox signs sessions and links with it. PocketBase has neither, so only your own routes may need a fixed one.
+         appKey: appKey ?? randomString(32),
+         serverPort: port,
+         http2: certificatePath != null,
+         tls: certificatePath == null ? null : TlsOptions(certificatePath: certificatePath, keyPath: keyPath!),
+         // The Dart VM runs at most 8 isolates of one program at the same time, more only cost memory.
+         totalIsolate: isolates ?? min(Platform.numberOfProcessors, 8),
+         providers: <DoxProvider>[?provider, ...providers],
+         // (Dox takes the first one of two equal routes)
+         routers: <Router>[...routers, PocketRouter()],
+       );
+
+  // the limits depend on the collections, so Dox gets the current ones for every request
+  @override
+  int get maxBodySize => maxRequestBody();
+
+  @override
+  int get maxMultipartSize => maxRequestBody();
+}

@@ -9,7 +9,7 @@ import 'package:dox_core/dox_core.dart' show DoxRequest, RequestFile;
 import 'package:dox_core/http/request/http_request_body.dart';
 import 'package:dox_core/server/dox_server.dart';
 
-import '../../apis/static.dart';
+import 'package:pocketdox/app/services/static_files.dart';
 import '../../core/base.dart';
 import '../../core/db_model.dart';
 import '../../core/errors.dart';

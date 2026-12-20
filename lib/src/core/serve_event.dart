@@ -4,7 +4,7 @@
 // the router and the settings that the Dox server starts with.
 import 'dart:async';
 
-import '../apis/serve.dart' show ServeConfig;
+import 'package:pocketdox/src/serve.dart' show ServeConfig;
 import '../tools/router/router.dart';
 import 'base.dart';
 import 'event_request.dart';
@@ -24,7 +24,7 @@ class ServeEvent extends AppEvent {
   /// successful server tcp bind but only if there is no explicit
   /// superuser record created yet.
   ///
-  /// It runs in a separate goroutine and its default value is [defaultInstallerFunc].
+  /// It runs without holding up the start, and its default value is [defaultInstallerFunc].
   ///
   /// It receives a system superuser record as argument that you can use to generate
   /// a short-lived auth token (e.g. systemSuperuser.newStaticAuthToken(30 * time.Minute))

@@ -67,6 +67,11 @@ void main(List<String> args) => runPocketBase(args, setup: setup);
 PocketDox is not on pub.dev. Add it to your `pubspec.yaml` as a path or git dependency. A longer example is in
 [example/main.dart](example/main.dart).
 
+## In a Dox app
+
+PocketDox can also be a part of your own Dox app, next to your controllers and routes: see [docs/dox.md](docs/dox.md).
+It also explains where everything is in this project. `dox s` starts it, and `dox build` builds it.
+
 ## Hooks inside of the program
 
 ```sh

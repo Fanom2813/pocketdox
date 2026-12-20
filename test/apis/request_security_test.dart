@@ -7,9 +7,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:pocketdox/src/apis/dox_routes.dart';
-import 'package:pocketdox/src/apis/middlewares_body_limit.dart';
-import 'package:pocketdox/src/apis/record_auth_with_oauth2.dart';
+import 'package:pocketdox/src/http/dox_routes.dart';
+import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
+import 'package:pocketdox/app/http/controllers/auth/oauth2.controller.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/record_model.dart';

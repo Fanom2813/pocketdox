@@ -1,4 +1,4 @@
-// Ported from: tools/router/router.go (the response writer; BuildMux is in lib/routes)
+// Ported from: tools/router/router.go (the response writer; BuildMux is in lib/src/http/dox_routes.dart)
 //
 // Go handlers write to the socket while they run. Here the event collects the answer, and Dox sends it
 // when the handler chain ends. Streams go out chunk by chunk, so nothing big is held in memory.

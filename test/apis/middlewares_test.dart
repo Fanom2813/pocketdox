@@ -1,6 +1,6 @@
 // Ported from: apis/middlewares_test.go
 
-import 'package:pocketdox/src/apis/middlewares.dart';
+import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';

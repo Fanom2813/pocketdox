@@ -8,11 +8,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dox_core/dox_core.dart' as dox;
 import 'package:path/path.dart' as p;
 
-import '../../apis/dox_routes.dart';
-import '../../apis/websocket.dart';
+import 'package:pocketdox/src/http/dox_routes.dart';
+import 'package:pocketdox/app/services/websocket.dart';
 import '../../core/base.dart';
 import '../../core/cron_share.dart';
 import '../../core/errors.dart';
@@ -215,7 +214,7 @@ class _Scripts {
       routes.add((a.str(0).toUpperCase(), a.str(1), h, m));
       return null;
     },
-    // RouterAddWS registers a WebSocket route (see lib/src/apis/websocket.dart).
+    // RouterAddWS registers a WebSocket route (see lib/app/services/websocket.dart).
     'routerAddWS': (Args a) {
       _onlyWhileLoading('routerAddWS');
       final List<Handler<RequestEvent>> m = _middlewares('routerAddWS', a.items(2));
@@ -646,16 +645,7 @@ class _Plugin {
   }
 
   /// Gives the routes to Dox again. Requests that run have the old ones.
-  void _mount(Router<RequestEvent> router) {
-    final DoxRoutes routes = DoxRoutes(app, router);
-    final dox.Route table = dox.Route();
-    table.routes.clear();
-    table.fallbacks.clear();
-    table.mounts.clear();
-    // (Dox keeps its index when the number of routes stays the same)
-    table.index;
-    routes.register();
-  }
+  void _mount(Router<RequestEvent> router) => DoxRoutes(app, router).register();
 
   void _stopWatching() {
     _closed = true;

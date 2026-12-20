@@ -6,10 +6,10 @@ import 'dart:typed_data';
 
 import 'package:dox_core/dox_core.dart' show Route;
 import 'package:dox_core/testing.dart';
-import 'package:pocketdox/src/apis/base.dart';
-import 'package:pocketdox/src/apis/dox_routes.dart';
-import 'package:pocketdox/src/apis/middlewares_body_limit.dart';
-import 'package:pocketdox/src/apis/serve.dart' show PocketConfig;
+import 'package:pocketdox/routes/pocket_router.dart';
+import 'package:pocketdox/src/http/dox_routes.dart';
+import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
+import 'package:pocketdox/config/app.dart' show PocketConfig;
 import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:test/test.dart' as t;
 

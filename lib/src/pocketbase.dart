@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import 'apis/serve.dart';
+import 'package:pocketdox/src/serve.dart';
 import 'cmd/command.dart';
 import 'cmd/serve.dart';
 import 'cmd/superuser.dart';

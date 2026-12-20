@@ -2,7 +2,7 @@
 // Ported from: tools/router/group.go
 // Ported from: tools/router/route.go
 //
-// The route tree with its groups and middlewares. [compile] flattens it, and lib/src/apis/dox_routes.dart
+// The route tree with its groups and middlewares. [compile] flattens it, and lib/src/http/dox_routes.dart
 // gives the result to the router of Dox, which does the matching.
 import 'dart:async';
 

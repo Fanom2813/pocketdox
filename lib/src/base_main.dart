@@ -1,8 +1,8 @@
 // Ported from: examples/base/main.go
 import 'package:path/path.dart' as p;
 
-import 'apis/serve.dart';
-import 'apis/static.dart';
+import 'package:pocketdox/src/serve.dart';
+import 'package:pocketdox/app/services/static_files.dart';
 import 'core/base.dart';
 import 'core/serve_event.dart';
 import 'plugins/ghupdate/ghupdate.dart';
@@ -11,27 +11,6 @@ import 'plugins/migratecmd/migratecmd.dart';
 import 'native/bindings.dart' show raiseOpenFiles;
 import 'pocketbase.dart';
 import 'tools/hook/hook.dart';
-
-/// The options of the plugins. Every isolate of the server gets a copy.
-class _Options {
-  const _Options({
-    required this.hooksDir,
-    required this.hooksWatch,
-    required this.migrationsDir,
-    required this.automigrate,
-    required this.publicDir,
-    required this.indexFallback,
-    required this.embedded,
-  });
-
-  final String hooksDir;
-  final bool hooksWatch;
-  final String migrationsDir;
-  final bool automigrate;
-  final String publicDir;
-  final bool indexFallback;
-  final Map<String, String> embedded;
-}
 
 /// The program with all default plugins: hooks and migrations in JavaScript, the migrate command and pb_public.
 ///
@@ -71,21 +50,37 @@ Future<void> runPocketBase(
     );
   parseFlagsEarly(app.rootCmd, args);
 
-  final _Options options = _Options(
-    hooksDir: flags.getString('hooksDir'),
-    hooksWatch: flags.getBool('hooksWatch'),
-    migrationsDir: flags.getString('migrationsDir'),
-    automigrate: flags.getBool('automigrate'),
-    publicDir: flags.getString('publicDir'),
-    indexFallback: flags.getBool('indexFallback'),
-    embedded: embedded,
-  );
   if (update != null) registerGithubUpdateCmd(app, app.rootCmd, update);
-  await app.start(setup: _setupWith(options, setup));
+  await app.start(
+    setup: defaultPlugins(
+      hooksDir: flags.getString('hooksDir'),
+      hooksWatch: flags.getBool('hooksWatch'),
+      migrationsDir: flags.getString('migrationsDir'),
+      automigrate: flags.getBool('automigrate'),
+      publicDir: flags.getString('publicDir'),
+      indexFallback: flags.getBool('indexFallback'),
+      embedded: embedded,
+      setup: setup,
+    ),
+  );
 }
 
-// (its own function, so that the closure has nothing else of runPocketBase)
-AppSetup _setupWith(_Options options, AppSetup? setup) => (BaseApp app) async {
+/// The default plugins as an [AppSetup], for `PocketProvider(setup: ...)` of a Dox app: hooks and migrations in
+/// JavaScript, and the files of [publicDir] when there is one.
+///
+/// An empty [hooksDir] or [migrationsDir] means the pb_hooks or pb_migrations folder next to the data folder.
+///
+/// Every isolate of the server gets a copy, so [setup] must be a top-level or static function.
+AppSetup defaultPlugins({
+  String hooksDir = '',
+  bool hooksWatch = true,
+  String migrationsDir = '',
+  bool automigrate = true,
+  String publicDir = '',
+  bool indexFallback = true,
+  Map<String, String> embedded = const <String, String>{},
+  AppSetup? setup,
+}) => (BaseApp app) async {
   // ---------------------------------------------------------------
   // Plugins and hooks:
   // ---------------------------------------------------------------
@@ -94,10 +89,10 @@ AppSetup _setupWith(_Options options, AppSetup? setup) => (BaseApp app) async {
   await registerJsvm(
     app,
     JsvmConfig(
-      hooksDir: options.hooksDir,
-      hooksWatch: options.hooksWatch,
-      migrationsDir: options.migrationsDir,
-      embedded: options.embedded,
+      hooksDir: hooksDir,
+      hooksWatch: hooksWatch,
+      migrationsDir: migrationsDir,
+      embedded: embedded,
     ),
   );
 
@@ -105,22 +100,24 @@ AppSetup _setupWith(_Options options, AppSetup? setup) => (BaseApp app) async {
   registerMigrateCmd(
     app,
     app is PocketBase ? app.rootCmd : null,
-    MigrateCmdConfig(automigrate: options.automigrate, dir: options.migrationsDir),
+    MigrateCmdConfig(automigrate: automigrate, dir: migrationsDir),
   );
 
   // static route to serves files from the provided public dir
   // (if publicDir exists and the route path is not already defined)
-  app.onServe().bind(
-    Handler<ServeEvent>(
-      priority: 999, // execute as latest as possible to allow users to provide their own route
-      func: (ServeEvent e) {
-        if (!e.router.hasRoute('GET', '/{path...}')) {
-          e.router.get('/{path...}', static(options.publicDir, indexFallback: options.indexFallback));
-        }
-        return e.next();
-      },
-    ),
-  );
+  if (publicDir != '') {
+    app.onServe().bind(
+      Handler<ServeEvent>(
+        priority: 999, // execute as latest as possible to allow users to provide their own route
+        func: (ServeEvent e) {
+          if (!e.router.hasRoute('GET', '/{path...}')) {
+            e.router.get('/{path...}', static(publicDir, indexFallback: indexFallback));
+          }
+          return e.next();
+        },
+      ),
+    );
+  }
 
   await setup?.call(app);
 };

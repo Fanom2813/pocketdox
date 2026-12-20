@@ -1,0 +1,92 @@
+# PocketDox and Dox
+
+PocketDox is a Dox project, and it can also be a part of your own Dox app.
+
+## Where things are
+
+```text
+bin/
+  server.dart                 # the entry point for `dox s` and `dox build`
+  pocketdox.dart              # the same program with all commands (serve, superuser, migrate)
+  embed.dart                  # puts hooks and migrations into the program
+lib/
+  app/
+    http/controllers/         # one controller for each part of the API, *.controller.dart
+      auth/                   # the logins of the auth collections
+    http/middleware/          # *.middleware.dart
+    services/                 # realtime, WebSockets, certificates, static files and what controllers share
+    exception_handler.dart    # errors that Dox finds before a route runs, as PocketBase answers them
+  config/
+    app.dart                  # PocketConfig, the AppConfig of Dox
+    serve.dart                # ServeConfig, the options of the `serve` command
+  providers/
+    pocket_provider.dart      # starts and stops the app in every isolate
+  routes/
+    api.dart                  # every route of the REST API
+    web.dart                  # the Dashboard
+    pocket_router.dart        # gives them to Dox, with the default middlewares
+  src/                        # PocketBase without HTTP: records, collections, fields, search, hooks, migrations
+```
+
+The folders in `lib/src` and the file names in them are the ones of PocketBase, so a new version of it can be compared
+file by file. Each file names the Go file it comes from in its first line.
+
+Two things are not as in a usual Dox app:
+
+- **Controllers get a `RequestEvent`**, not a `DoxRequest`. Hooks in Dart and JavaScript get the same object, and can
+  change the request and the answer. It has the request of Dox in `e.request`.
+- **The routes go through the router of PocketBase first** (`lib/src/tools/router`). Hooks can add routes, and add or
+  remove the middlewares of each one, also while the server runs. Dox still finds the route of every request.
+
+There is no Dox ORM. The collections, and so the tables, change while the program runs.
+
+## In your own Dox app
+
+```dart title="lib/config/app.dart"
+import 'package:dox_core/dox_core.dart';
+import 'package:my_app/routes/api.dart';
+import 'package:pocketdox/pocketdox.dart' show PocketConfig, PocketProvider, defaultPlugins;
+
+AppConfig appConfig = PocketConfig(
+  host: '127.0.0.1',
+  port: 3000,
+  routers: <Router>[ApiRouter()], // your routes win over the ones of PocketDox
+  provider: PocketProvider(
+    dataDir: 'pb_data',
+    setup: defaultPlugins(), // pb_hooks and pb_migrations, next to pb_data
+  ),
+);
+```
+
+```dart title="bin/server.dart"
+import 'package:dox_core/dox_core.dart';
+import 'package:my_app/config/app.dart';
+import 'package:pocketdox/pocketdox.dart' show PocketServer;
+
+Future<void> main() async {
+  Dox().initialize(appConfig);
+  await Dox().startServer(server: const PocketServer());
+}
+```
+
+```dart title="lib/app/http/controllers/post.controller.dart"
+import 'package:dox_core/dox_core.dart' show DoxRequest;
+import 'package:pocketdox/pocketdox.dart';
+
+class PostController {
+  static Object index(DoxRequest req) {
+    final BaseApp app = PocketProvider.app;
+    return <Object?>[for (final Record r in app.findAllRecords('posts')) r.getString('title')];
+  }
+}
+```
+
+- `PocketProvider.app` is the app of the isolate that runs the code, with the current collections. It ignores the API
+  rules, like `$app` in a hook. So check in your controller who may see the data.
+- `PocketServer` is the native server of Dox with upload limits that follow your collections.
+- `PocketConfig` takes `container`, `providers`, `globalMiddleware`, `session`, `cache` and more, as `AppConfig` does.
+  Set `appKey` when you use sessions or signed links, else it is a new one after each start.
+- The `globalMiddleware` runs for your routes only. For the ones of PocketDox use `routerUse()` or `app.onServe()`.
+- Both libraries have classes with the names `Route`, `Router` and `RouterGroup`. Import PocketDox with `show` or
+  `hide` where you need the ones of Dox.
+- The first start prints a link to create the first superuser.

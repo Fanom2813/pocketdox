@@ -1,5 +1,5 @@
 // Dart only: starts the server on a data directory, for manual checks until the CLI is there.
-import 'package:pocketdox/src/apis/serve.dart';
+import 'package:pocketdox/src/serve.dart';
 import 'package:pocketdox/src/core/base.dart';
 
 Future<void> main(List<String> args) async {
