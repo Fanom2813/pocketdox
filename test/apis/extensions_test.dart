@@ -6,6 +6,8 @@ import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:path/path.dart' as p;
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/serve_event.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
+import 'package:pocketdox/src/ui/ui.dart';
 import 'package:test/test.dart';
 
 import '../support/api_scenario.dart';
@@ -46,18 +48,38 @@ void main() {
   }
 
   group('UIExtensions_Mainjs', () {
+    StaticFiles? oldDashboard;
+    tearDown(() => dashboard = oldDashboard);
+
     Future<void> successAfterTestFunc(TestApp app, TestResponse res) async {
       const String expected = 'text/javascript';
       final String ct = res.headers['content-type'] ?? '';
-      // the header may carry a charset suffix in Dox
-      if (!ct.startsWith(expected)) {
+      if (ct != expected) {
         fail('Expected response Content-Type $expected, got $ct');
       }
     }
 
-    // Go also has a "disabled UI" scenario that sets ui.DistDirFS = nil before the router is
-    // built; distDir is a final top-level in this port, so it cannot be toggled in a test.
     final List<ApiScenario> scenarios = <ApiScenario>[
+      ApiScenario(
+        name: 'disabled UI',
+        method: 'GET',
+        url: '/_/extensions.js',
+        testAppFactory: () async {
+          final TestApp app = await newTestApp();
+
+          // simulate no_ui tag (needs to be cleared before the router is initialized)
+          oldDashboard = dashboard;
+          dashboard = null;
+
+          return app;
+        },
+        afterTestFunc: (TestApp app, TestResponse res) async {
+          dashboard = oldDashboard;
+        },
+        expectedStatus: 404,
+        expectedContent: <String>['"data":{}'],
+        expectedEvents: <String, int>{'*': 0},
+      ),
       ApiScenario(
         name: 'no extensions',
         method: 'GET',

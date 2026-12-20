@@ -15,9 +15,10 @@ import '../native/bindings.dart';
 import '../tools/filesystem/serve_content.dart';
 import '../tools/router/event.dart';
 
-/// The Dashboard files, or null without them. The env variable PB_UI_DIST takes them from a directory instead,
+/// The Dashboard files, or null without them (Go: ui.DistDirFS, mutable to mock the no_ui build).
+/// The env variable PB_UI_DIST takes them from a directory instead,
 /// eg. for work on the Dashboard itself.
-final StaticFiles? dashboard = () {
+StaticFiles? dashboard = () {
   final String dir = Platform.environment['PB_UI_DIST'] ?? '';
   if (dir != '') return File(p.join(dir, 'index.html')).existsSync() ? DirFiles(dir) : null;
   final _EmbeddedFiles files = _EmbeddedFiles();

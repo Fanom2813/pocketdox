@@ -212,7 +212,13 @@ class ApiScenario {
 
         final TestResponse res = await _send(server, method, url, body, reqHeaders, timeout);
 
-        t.expect(res.status, expectedStatus, reason: 'Expected status code $expectedStatus, got ${res.status}');
+        // Go uses t.Errorf for these checks: collect all failures and continue, so that the
+        // remaining checks and afterTestFunc still run.
+        final List<String> failures = <String>[];
+
+        if (res.status != expectedStatus) {
+          failures.add('Expected status code $expectedStatus, got ${res.status}');
+        }
 
         // @todo consider removing in favour of an awaited event queue
         if (delay > Duration.zero) {
@@ -221,20 +227,22 @@ class ApiScenario {
 
         if (expectedContent.isEmpty && notExpectedContent.isEmpty) {
           if (res.bodyBytes.isNotEmpty) {
-            t.fail('Expected empty body, got \n${res.body}');
+            failures.add('Expected empty body, got \n${res.body}');
           }
         } else {
           final String normalizedBody = _normalizeJson(res.body);
 
           for (final String item in expectedContent) {
             if (!normalizedBody.contains(item)) {
-              t.fail('Cannot find $item in response body \n$normalizedBody');
+              failures.add('Cannot find $item in response body \n$normalizedBody');
+              break;
             }
           }
 
           for (final String item in notExpectedContent) {
             if (normalizedBody.contains(item)) {
-              t.fail("Didn't expect $item in response body \n$normalizedBody");
+              failures.add("Didn't expect $item in response body \n$normalizedBody");
+              break;
             }
           }
         }
@@ -250,18 +258,22 @@ class ApiScenario {
 
           final int actualNum = remainingEvents[event] ?? 0;
           if (actualNum != expectedNum) {
-            t.fail('Expected event $event to be called $expectedNum, got $actualNum');
+            failures.add('Expected event $event to be called $expectedNum, got $actualNum');
           }
 
           remainingEvents.remove(event);
         });
 
         if (noOtherEventsShouldRemain && remainingEvents.isNotEmpty) {
-          t.fail('Missing expected remaining events:\n$remainingEvents\nAll triggered app events are:\n${testApp.eventCalls}');
+          failures.add('Missing expected remaining events:\n$remainingEvents\nAll triggered app events are:\n${testApp.eventCalls}');
         }
 
         if (afterTestFunc != null) {
           await afterTestFunc!(testApp, res);
+        }
+
+        if (failures.isNotEmpty) {
+          t.fail(failures.join('\n'));
         }
       });
     } finally {

@@ -8,9 +8,11 @@ import 'dart:convert';
 
 import 'package:pocketdox/app/http/controllers/realtime.controller.dart';
 import 'package:pocketdox/app/services/record_auth.service.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
 import 'package:pocketdox/app/http/controllers/auth/oauth2_redirect.controller.dart';
 import 'package:pocketdox/src/tools/subscriptions/client.dart';
 import 'package:pocketdox/src/tools/subscriptions/message.dart';
+import 'package:pocketdox/src/ui/ui.dart';
 import 'package:test/test.dart';
 
 import '../support/api_scenario.dart';
@@ -18,6 +20,7 @@ import '../support/test_app.dart';
 
 void main() {
   group('RecordAuthWithOAuth2Redirect', () {
+    StaticFiles? uiFS;
     final List<Map<String, DefaultClient>> clientStubs = <Map<String, DefaultClient>>[];
 
     for (int i = 0; i < 16; i++) {
@@ -101,13 +104,15 @@ void main() {
         beforeTestFunc: (TestApp app, ServeEvent e) async {
 				await beforeTestFunc(clientStubs[0], null)(app, e);
 
-				// Go mocks the no_ui build tag here (ui.DistDirFS = nil); `dashboard` is final in the port
+				uiFS = dashboard;
+				dashboard = null; // mock at least once no_ui build tag
 			},
         expectedStatus: 400,
         expectedContent: <String>['Authentication failed', '<script>window.close()</script>'],
-        // notExpectedContent '<link' left out: it holds only without the embedded UI (ui.DistDirFS = nil)
+        notExpectedContent: <String>['<link'],
         expectedEvents: <String, int>{'*': 0},
         afterTestFunc: (TestApp app, TestResponse res) async {
+				dashboard = uiFS; // restore
 				cancel(app);
 			},
       ),

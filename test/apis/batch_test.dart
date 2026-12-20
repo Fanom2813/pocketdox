@@ -125,8 +125,10 @@ void main() {
 					fail('Expected record to not be updated');
 				}
 
-				app.findRecordById('demo2', 'achvryl401bhse3');
-
+				err = await errOf(() => app.findRecordById('demo2', 'achvryl401bhse3'));
+				if (err != null) {
+					fail('Expected record to not be deleted');
+				}
 			},
       ),
       ApiScenario(
@@ -141,7 +143,9 @@ void main() {
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateError': 1, 'OnModelDelete': 1, 'OnModelDeleteExecute': 1, 'OnModelAfterDeleteError': 1, 'OnModelValidate': 1, 'OnRecordUpdateRequest': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateError': 1, 'OnRecordDeleteRequest': 1, 'OnRecordDelete': 1, 'OnRecordDeleteExecute': 1, 'OnRecordAfterDeleteError': 1, 'OnRecordEnrich': 1, 'OnRecordValidate': 1},
         afterTestFunc: (TestApp app, TestResponse res) async {
 				Object? err = await errOf(() => app.findRecordById('demo2', 'achvryl401bhse3'));
-
+				if (err != null) {
+					fail('Expected record to not be deleted');
+				}
 
 				err = await errOf(() => app.findFirstRecordByFilter('demo3', 'title="batch_update"'));
 				if (err == null) {
@@ -165,10 +169,14 @@ void main() {
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnModelDelete': 1, 'OnModelDeleteExecute': 1, 'OnModelAfterDeleteSuccess': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 2, 'OnRecordCreateRequest': 1, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateSuccess': 1, 'OnRecordDeleteRequest': 1, 'OnRecordDelete': 1, 'OnRecordDeleteExecute': 1, 'OnRecordAfterDeleteSuccess': 1, 'OnRecordUpdateRequest': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 2, 'OnRecordEnrich': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
 				Object? err = await errOf(() => app.findFirstRecordByFilter('demo2', 'title="batch_create"'));
-
+				if (err != null) {
+					fail('$err');
+				}
 
 				err = await errOf(() => app.findFirstRecordByFilter('demo3', 'title="batch_update"'));
-
+				if (err != null) {
+					fail('$err');
+				}
 
 				err = await errOf(() => app.findRecordById('demo2', 'achvryl401bhse3'));
 				if (err == null) {
@@ -187,10 +195,14 @@ void main() {
         expectedEvents: <String, int>{'*': 0, 'OnBatchRequest': 1, 'OnModelCreate': 1, 'OnModelCreateExecute': 1, 'OnModelAfterCreateSuccess': 1, 'OnModelDelete': 1, 'OnModelDeleteExecute': 1, 'OnModelAfterDeleteSuccess': 1, 'OnModelUpdate': 1, 'OnModelUpdateExecute': 1, 'OnModelAfterUpdateSuccess': 1, 'OnModelValidate': 2, 'OnRecordCreateRequest': 1, 'OnRecordCreate': 1, 'OnRecordCreateExecute': 1, 'OnRecordAfterCreateSuccess': 1, 'OnRecordDeleteRequest': 1, 'OnRecordDelete': 1, 'OnRecordDeleteExecute': 1, 'OnRecordAfterDeleteSuccess': 1, 'OnRecordUpdateRequest': 1, 'OnRecordUpdate': 1, 'OnRecordUpdateExecute': 1, 'OnRecordAfterUpdateSuccess': 1, 'OnRecordValidate': 2, 'OnRecordEnrich': 2},
         afterTestFunc: (TestApp app, TestResponse res) async {
 				Object? err = await errOf(() => app.findFirstRecordByFilter('demo2', 'title="batch_create"'));
-
+				if (err != null) {
+					fail('$err');
+				}
 
 				err = await errOf(() => app.findFirstRecordByFilter('demo3', 'title="batch_update"'));
-
+				if (err != null) {
+					fail('$err');
+				}
 
 				err = await errOf(() => app.findRecordById('demo2', 'achvryl401bhse3'));
 				if (err == null) {

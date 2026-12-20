@@ -9,8 +9,8 @@ import 'dart:io';
 import 'package:pocketdox/src/tools/template/escape.dart' show goHtmlEscape;
 import 'package:pocketdox/src/ui/ui.dart';
 
-/// The stylesheet of the Dashboard, or an empty string without one. It is looked up once.
-final Future<String> _indexCSS = () async {
+/// The stylesheet of the Dashboard, or an empty string without one.
+Future<String> _indexCSS() async {
   try {
     final List<String> names = await dashboard?.names('assets') ?? const <String>[];
     final List<String> matches = names.where(_indexCSSName.hasMatch).toList();
@@ -18,12 +18,12 @@ final Future<String> _indexCSS = () async {
   } on FileSystemException {
     return '';
   }
-}();
+}
 
 final RegExp _indexCSSName = RegExp(r'^index.*\.css$');
 
 Future<String> _layout(String pageTitle, String body) async {
-  final String css = await _indexCSS;
+  final String css = await _indexCSS();
   final String link = css == ''
       ? ''
       : '\n    <link rel="stylesheet" type="text/css" href="${goHtmlEscape(css)}">\n    ';
