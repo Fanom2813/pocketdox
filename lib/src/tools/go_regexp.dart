@@ -213,8 +213,8 @@ class _Translator {
   int _atomStart = 0;
 
   /// Whether Dart's engine can need more than quadratic time. One repeated character is fine.
-  bool get canBacktrack => _repeatsGroup || _variableRepeats > 1;
-  bool _repeatsGroup = false;
+  bool get canBacktrack => _hasOptions || _repeatsGroup || _variableRepeats > 1;
+  bool _hasOptions = false, _repeatsGroup = false;
   int _variableRepeats = 0;
 
   RegExp compile() {
@@ -312,6 +312,7 @@ class _Translator {
           out.write('|');
           _atomStart = out.length;
           _open.last.options.add(<_Node>[]);
+          _hasOptions = true;
           i++;
           repeatable = false;
           continue;

@@ -32,7 +32,13 @@ void main() {
 
   test('nested repetitions need no exponential time', () {
     final Stopwatch w = Stopwatch()..start();
-    for (final String pattern in <String>[r'^([a-z0-9]+[-_]?)*$', r'^(a|a)*$', r'^(a?){200}a{200}$', r'^a*a*a*a*a*$']) {
+    for (final String pattern in <String>[
+      r'^([a-z0-9]+[-_]?)*$',
+      r'^(a|a)*$',
+      '^${'(a|a)' * 40}\$',
+      r'^(a?){200}a{200}$',
+      r'^a*a*a*a*a*$',
+    ]) {
       expect(matchesRegex(pattern, '${'a' * 5000}!'), false);
     }
     // (with backtracking each one takes longer than anybody can wait)
