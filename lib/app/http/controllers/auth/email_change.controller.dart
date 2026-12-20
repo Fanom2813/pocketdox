@@ -30,7 +30,7 @@ abstract final class EmailChangeController {
       throw firstApiError(err, e.badRequestError('An error occurred while loading the submitted data.', err));
     }
     try {
-      validation.validateAll(<validation.Field>[
+      await validation.validateAll(<validation.Field>[
         validation.Field('newEmail', newEmail, <validation.Rule>[
           validation.required,
           const validation.Length(1, 255),

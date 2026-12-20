@@ -92,7 +92,8 @@ class CronShare {
       case 'run':
         // (here the number is the one of the owner)
         if (from == _me && _own.containsKey(id)) {
-          _cron.jobs().where((Job j) => j.id() == id).firstOrNull?.run();
+          final Job? job = _cron.jobs().where((Job j) => j.id() == id).firstOrNull;
+          if (job != null) unawaited(runJob(job));
         }
       case 'hello':
         // an isolate that comes back after a crash has lost its jobs, and does not know the ones of the others

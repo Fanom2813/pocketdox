@@ -25,7 +25,7 @@ abstract final class OtpController {
       throw e.forbiddenError('The collection is not configured to allow OTP authentication.');
     }
 
-    final String email = readEmailForm(e);
+    final String email = await readEmailForm(e);
 
     Record? record;
     try {
@@ -119,7 +119,7 @@ abstract final class OtpController {
       throw firstApiError(err, e.badRequestError('An error occurred while loading the submitted data.', err));
     }
     try {
-      validation.validateAll(<validation.Field>[
+      await validation.validateAll(<validation.Field>[
         validation.Field('otpId', id, const <validation.Rule>[validation.required, validation.Length(1, 255)]),
         validation.Field('password', password, const <validation.Rule>[validation.required, validation.Length(1, 71)]),
       ]);
@@ -208,7 +208,7 @@ abstract final class OtpController {
 // -------------------------------------------------------------------
 
 /// The valid "email" of a form that has only this field (OTP, password reset and verification requests).
-String readEmailForm(RequestEvent e) {
+Future<String> readEmailForm(RequestEvent e) async {
   final String email;
   try {
     email = FormData.of(e).string('email');
@@ -216,7 +216,7 @@ String readEmailForm(RequestEvent e) {
     throw firstApiError(err, e.badRequestError('An error occurred while loading the submitted data.', err));
   }
   try {
-    validation.validateAll(<validation.Field>[
+    await validation.validateAll(<validation.Field>[
       validation.Field('email', email, const <validation.Rule>[
         validation.required,
         validation.Length(1, 255),

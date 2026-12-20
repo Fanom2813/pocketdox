@@ -24,7 +24,7 @@ FutureOr<void> Function(Object? value) uploadedFileSize(int maxBytes) => (Object
 /// Checks whether the validated [File] mimetype is within the provided allowed mime types.
 ///
 /// Example: `await uploadedFileMimeType(<String>['test/plain', 'image/jpeg'])(file)`
-FutureOr<void> Function(Object? value) uploadedFileMimeType(List<String> validTypes) => (Object? value) async {
+Future<void> Function(Object? value) uploadedFileMimeType(List<String> validTypes) => (Object? value) async {
   if (value == null) return; // nothing to validate
   if (value is! File) throw errUnsupportedValueType;
 

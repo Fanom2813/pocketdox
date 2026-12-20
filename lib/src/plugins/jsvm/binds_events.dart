@@ -54,7 +54,7 @@ HookBinder _tagged<T extends Event>(TaggedHook<T> Function(BaseApp app, List<Str
 /// A hook for the start or the stop, which scripts handle once for all isolates.
 HookBinder _once<T extends AppEvent>(Hook<T> Function(BaseApp app) pick, {bool isStart = false}) => (app, h) {
   final Hook<T> hook = pick(app);
-  FutureOr<void> run(T e) async {
+  Future<void> run(T e) async {
     if (e.app.isFollowing) return e.next();
     await h.f.handle(e.app, e);
     // (the other isolates start with the settings that the script has changed in memory)

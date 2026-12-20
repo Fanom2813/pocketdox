@@ -419,7 +419,7 @@ class _Plugin {
   Future<Map<String, List<Migration>>> _loadMigrations(Map<String, String> files) async {
     final Map<String, List<Migration>> all = <String, List<Migration>>{};
     String current = '';
-    FutureOr<void> run(App txApp, JsFunction? f) async {
+    Future<void> run(App txApp, JsFunction? f) async {
       if (f != null) orThrow(await f.callWith(txApp, <Object?>[txApp]));
     }
 

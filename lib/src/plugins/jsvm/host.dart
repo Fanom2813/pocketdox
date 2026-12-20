@@ -365,7 +365,7 @@ class ScriptHost {
   }
 
   /// Runs a script and gives its value, for the tests.
-  FutureOr<Object?> evaluate(String source, [String file = 'pb.js']) async {
+  Future<Object?> evaluate(String source, [String file = 'pb.js']) async {
     final int id = ++_evaluations;
     final Completer<Object?> done = Completer<Object?>();
     _results[id] = done;

@@ -23,7 +23,7 @@ abstract final class VerificationController {
       throw e.badRequestError('All superusers are verified by default.');
     }
 
-    final String email = readEmailForm(e);
+    final String email = await readEmailForm(e);
 
     final Record record;
     try {
@@ -76,7 +76,7 @@ abstract final class VerificationController {
       throw firstApiError(err, e.badRequestError('An error occurred while loading the submitted data.', err));
     }
     try {
-      validation.validateAll(<validation.Field>[
+      await validation.validateAll(<validation.Field>[
         validation.Field('token', token, <validation.Rule>[
           validation.required,
           validation.By((Object? _) => _checkToken(e.app, collection, token)),

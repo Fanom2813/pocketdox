@@ -498,7 +498,7 @@ void _removeCron(Cron c, Args a, String id) {
 }
 
 /// What a cron job runs. Its errors go to the logs.
-FutureOr<void> Function() cronFunc(BaseApp app, String jobId, JsFunction f) => () async {
+Future<void> Function() cronFunc(BaseApp app, String jobId, JsFunction f) => () async {
   try {
     await callChecked(f, const []);
   } catch (e) {

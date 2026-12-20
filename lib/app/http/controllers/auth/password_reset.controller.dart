@@ -24,7 +24,7 @@ abstract final class PasswordResetController {
       throw e.badRequestError('The collection is not configured to allow password authentication.');
     }
 
-    final String email = readEmailForm(e);
+    final String email = await readEmailForm(e);
 
     final Record record;
     try {
@@ -75,7 +75,7 @@ abstract final class PasswordResetController {
     final Field? passField = collection.fields.getByName(fieldNamePassword);
     final int min = passField is PasswordField && passField.min > 0 ? passField.min : 1;
     try {
-      validation.validateAll(<validation.Field>[
+      await validation.validateAll(<validation.Field>[
         validation.Field('token', token, <validation.Rule>[
           validation.required,
           validation.By((Object? _) => checkRecordToken(e.app, collection, token, tokenTypePasswordReset)),

@@ -1,4 +1,6 @@
 // Ported from: core/collection_model_auth_options.go
+import 'dart:async';
+
 import '../tools/auth/auth.dart' as auth;
 import '../tools/cast.dart';
 import '../tools/list/list.dart';
@@ -441,9 +443,9 @@ class PasswordAuthConfig implements validation.Validatable {
 
   /// Validate makes PasswordAuthConfig validatable by implementing [validation.Validatable] interface.
   @override
-  void validate() {
-    if (!enabled) return; // no need to validate
-    validation.validateAll(<validation.Field>[
+  FutureOr<void> validate() {
+    if (!enabled) return null; // no need to validate
+    return validation.validateAll(<validation.Field>[
       // strip duplicated values
       validation.Field('identityFields', toUniqueStringSlice(identityFields), const <validation.Rule>[
         validation.required,
@@ -511,9 +513,9 @@ class OAuth2Config implements validation.Validatable {
 
   /// Validate makes OAuth2Config validatable by implementing [validation.Validatable] interface.
   @override
-  void validate() {
-    if (!enabled) return; // no need to validate
-    validation.validateAll(<validation.Field>[
+  FutureOr<void> validate() {
+    if (!enabled) return null; // no need to validate
+    return validation.validateAll(<validation.Field>[
       // note: don't require providers for now as they could be externally registered/removed
       validation.Field('providers', providers, const <validation.Rule>[validation.By(_checkForDuplicatedProviders)]),
     ]);

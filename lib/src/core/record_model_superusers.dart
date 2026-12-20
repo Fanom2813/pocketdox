@@ -40,7 +40,7 @@ void registerSuperuserHooks(BaseApp app) {
     ),
   );
 
-  FutureOr<void> recordSaveHandler(RecordEvent e) async {
+  Future<void> recordSaveHandler(RecordEvent e) async {
     e.record!.setVerified(true); // always mark superusers as verified
     await e.next();
 

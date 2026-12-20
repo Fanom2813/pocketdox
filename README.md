@@ -1,5 +1,9 @@
 # PocketDox
 
+> [!WARNING]
+> **Under construction.** PocketDox is unfinished and may change without notice.
+> Use a copy of your data for testing. Avoid production deployments for now.
+
 [PocketBase](https://pocketbase.io) v0.43.3, ported to Dart on the [Dox](https://dartondox.dev) framework.
 
 - The same REST API, realtime protocol, Admin UI, command line and database, so clients and existing `pb_data`

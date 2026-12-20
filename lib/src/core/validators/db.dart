@@ -2,10 +2,9 @@
 
 import '../../tools/dbx/dbx.dart' as dbx;
 import '../../tools/validation/errors.dart';
-import '../../tools/validation/rules.dart' show RuleFunc;
 
 /// Checks whether a field string id already exists in the specified table.
-RuleFunc uniqueId(dbx.Builder db, String tableName) => (Object? value) {
+void Function(Object? value) uniqueId(dbx.Builder db, String tableName) => (Object? value) {
   if (value is! String || value.isEmpty) return; // nothing to check
   bool exists;
   try {

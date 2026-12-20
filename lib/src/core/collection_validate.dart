@@ -333,7 +333,7 @@ class CollectionValidator {
     }
   }
 
-  validation.RuleFunc ensureNoSystemRuleChange(String? oldRule) => (Object? rule) {
+  void Function(Object? rule) ensureNoSystemRuleChange(String? oldRule) => (Object? rule) {
     if (original.isNew() || !original.system) return; // not an update of a system collection
     if (rule != oldRule) {
       _fail('validation_collection_system_rule_change', 'System collection API rule cannot be changed.');

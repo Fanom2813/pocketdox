@@ -129,13 +129,13 @@ class Cron {
   void _runDue(DateTime t) {
     final Moment moment = Moment.fromTime(_timezone.wallClock(t));
     for (final Job j in _jobs) {
-      if (j.isDue(moment)) unawaited(_runJob(j));
+      if (j.isDue(moment)) unawaited(runJob(j));
     }
   }
 }
 
-/// An error of one job must not stop the ticker or the other jobs.
-Future<void> _runJob(Job job) async {
+/// Runs [job]. Its error must not stop the ticker, the other jobs or the isolate (Go's `routine.FireAndForget`).
+Future<void> runJob(Job job) async {
   try {
     await job.run();
   } catch (e, trace) {

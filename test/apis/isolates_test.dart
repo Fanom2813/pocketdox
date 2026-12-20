@@ -63,7 +63,13 @@ Future<void> _setup(BaseApp app) async {
       ..get('/isolate', (RequestEvent e) => e.json(200, <String, Object?>{'id': Dox().isolateId}))
       ..get('/limited', (RequestEvent e) => e.noContent(204))
       ..post('/cron', (RequestEvent e) {
-        CronShare.of(e.app).add('late', '0 0 1 1 *', () => _note(e.app, 'runs'));
+        CronShare.of(e.app)
+          ..add('late', '0 0 1 1 *', () => _note(e.app, 'runs'))
+          ..add('broken', '0 0 1 1 *', () async {
+            _note(e.app, 'failures');
+            await null;
+            throw StateError('the job failed');
+          });
         e.noContent(204);
       })
       // a change that the model hooks do not see, so the code reloads the caches itself
@@ -360,6 +366,12 @@ void main() {
       await _until('run ${i + 1}', () async => ((await clients[0].send('GET', '/notes/runs')).$2! as List<Object?>).length > i);
     }
     expect((await clients[0].send('GET', '/notes/runs')).$2, <int>[2, 2, 2]);
+
+    // a job that fails does not stop the isolate that runs it, which would lose its jobs
+    expect((await clients[0].send('POST', '/api/crons/broken')).$1, 204);
+    await _until('the failure', () async => ((await clients[0].send('GET', '/notes/failures')).$2! as List<Object?>).isNotEmpty);
+    expect((await clients[0].send('POST', '/api/crons/late')).$1, 204);
+    await _until('a run after it', () async => ((await clients[0].send('GET', '/notes/runs')).$2! as List<Object?>).length > 3);
   });
 
   // (near the end, because the limit stays on)

@@ -25,7 +25,7 @@ void main() {
 
         bool hasErr = false;
         try {
-          await uniqueId(app.db(), tableName)(id);
+          uniqueId(app.db(), tableName)(id);
         } on Object {
           hasErr = true;
         }

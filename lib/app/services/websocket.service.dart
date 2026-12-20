@@ -451,7 +451,7 @@ class SocketHub {
     return Uri.tryParse(origin)?.authority == req.headers.value(HttpHeaders.hostHeader);
   }
 
-  FutureOr<void> _upgrade(RequestEvent e, SocketRoute route, String path) async {
+  Future<void> _upgrade(RequestEvent e, SocketRoute route, String path) async {
     final HttpRequest req = e.request.httpRequest;
     if (!NativeWebSocket.isUpgradeRequest(req)) {
       e.response.header().set('Upgrade', 'websocket');

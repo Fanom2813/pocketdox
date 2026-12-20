@@ -32,7 +32,7 @@ abstract final class ImpersonateController {
       throw e.badRequestError('An error occurred while loading the submitted data.', err);
     }
     try {
-      validation.validateAll(<validation.Field>[
+      await validation.validateAll(<validation.Field>[
         validation.Field('duration', duration, const <validation.Rule>[validation.Min(0)]),
       ]);
     } on Exception catch (err) {
