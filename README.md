@@ -48,6 +48,7 @@ onRecordCreate((e) => {
 
 The [PocketBase documentation](https://pocketbase.io/docs/js-overview/) applies. [docs/hooks.md](docs/hooks.md) has
 what is new, and [docs/websockets.md](docs/websockets.md) has the WebSocket routes.
+[docs/scheduler.md](docs/scheduler.md) has the scheduled tasks of Dox, next to `cronAdd()`.
 
 ## Your own Dart code
 

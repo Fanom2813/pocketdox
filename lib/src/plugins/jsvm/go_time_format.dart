@@ -1,6 +1,6 @@
 // Dart only: time.Format of Go, for the layouts of `new DateTime().time().format(...)`. The other way round is in
 // tools/types/go_time.dart.
-import '../../tools/cron/timezone.dart';
+import '../../tools/timezone.dart';
 
 const List<String> _months = <String>[
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
@@ -60,7 +60,7 @@ String goTimeFormat(DateTime t, Timezone zone, String layout) {
       '5' => '${d.second}',
       'PM' => d.hour < 12 ? 'AM' : 'PM',
       'pm' => d.hour < 12 ? 'am' : 'pm',
-      'MST' => _zoneName(t, zone, offset),
+      'MST' => zone.abbreviationAt(t),
       _ when p.startsWith('.') || p.startsWith(',') => _fraction(d, p),
       _ => zoneText(p),
     };
@@ -74,14 +74,4 @@ String _fraction(DateTime d, String p) {
   if (p[1] == '0') return '${p[0]}$s';
   s = s.replaceFirst(RegExp(r'0+$'), '');
   return s == '' ? '' : '${p[0]}$s';
-}
-
-/// The short name of the zone. Only the system knows those of the named zones, so these give the offset, as Go
-/// does for a zone without a name.
-String _zoneName(DateTime t, Timezone zone, int offset) {
-  if (zone.name == 'UTC') return 'UTC';
-  if (zone.name == 'Local') return t.toLocal().timeZoneName;
-  final int a = offset.abs();
-  final String h = '${a ~/ 3600}'.padLeft(2, '0'), m = '${a ~/ 60 % 60}'.padLeft(2, '0');
-  return '${offset < 0 ? '-' : '+'}$h${m == '00' ? '' : m}';
 }

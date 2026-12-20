@@ -13,6 +13,8 @@ import 'package:path/path.dart' as p;
 import 'package:pocketdox/src/http/dox_routes.dart';
 import 'package:pocketdox/app/services/websocket.service.dart';
 import '../../core/base.dart';
+import 'package:dox_scheduler/dox_scheduler.dart' show ScheduledTask;
+
 import '../../core/cron_share.dart';
 import '../../core/errors.dart';
 import '../../core/events.dart';
@@ -271,16 +273,24 @@ class _Scripts {
       }
       return null;
     },
+    // A task with the API of Dox. Its settings come after this call, so it can not go to the other isolates later.
+    'cronTask': (Args a) {
+      _onlyWhileLoading(r'$app.cron().call(), exec() and command()');
+      final ScheduledTask task = a.of<ScheduledTask>(0);
+      crons.add(() {
+        app.cron().put(task);
+        _undo.add(() => app.cron().remove(task.name));
+      });
+      return task;
+    },
     // CronRemove removes a single registered cron job by its name.
     'cronRemove': (Args a) {
       final String id = a.str(0);
       void remove() {
-        final Job? job = CronShare.of(app).has(id)
-            ? null
-            : app.cron().jobs().where((Job j) => j.id() == id).firstOrNull;
+        final ScheduledTask? task = CronShare.of(app).has(id) ? null : app.cron().find(id);
         loaded ? CronShare.of(app).remove(id) : app.cron().remove(id);
         // (a job of the app itself comes back when the script is gone)
-        if (job != null) _undo.add(() => app.cron().add(id, job.expression(), job.run));
+        if (task != null) _undo.add(() => app.cron().put(task));
       }
 
       loaded ? remove() : crons.add(remove);

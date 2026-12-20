@@ -48,6 +48,8 @@ Dox does the work where the answer to the client stays the one of PocketBase.
 | Server, route matching, providers, error handler, test client, isolate bus | Dox |
 | bcrypt, background work (`Dox().compute`), AES-GCM, JSON writing (`JsonWritable`) | Dox |
 | Email | `dox_mailer`, behind the mailer classes of PocketBase (`lib/src/tools/mailer`) |
+| Cron | `dox_scheduler` reads the expressions and runs the jobs, behind the `Cron` of PocketBase (`lib/src/tools/cron`). Ours are the macros, the stricter syntax, and jobs that are added to one isolate later (`lib/src/core/cron_share.dart`). All methods of Dox tasks work too, see [scheduler.md](scheduler.md) |
+| Time zones | The `timezone` package, which `dox_scheduler` uses too. Its data needs about 25 MB in an isolate that uses a named zone |
 | S3 | The signature is from `dox_storage`, the rest is our own |
 
 These are our own, for a reason:
@@ -55,8 +57,6 @@ These are our own, for a reason:
 - **Storage**: `dox_storage` can only write a content type and a visibility. PocketBase also keeps the original file name
   and an MD5 with each file, and its `.attrs` files in `pb_data` must stay readable.
 - **Validation**: the codes, messages and JSON of the errors are part of the API. Dox answers 422 in another format.
-- **Cron**: scripts add and remove jobs while the server runs, and the API lists and starts them. `dox_scheduler` has a
-  fixed list of tasks.
 - **Dependency injection**: the container of Dox has the `BaseApp`, but controllers are static and take the app from
   `e.app`. A hook or a transaction can give the event another app, which an injected one would miss.
 - **Database**: there is no Dox ORM. The collections, and so the tables, change while the program runs.

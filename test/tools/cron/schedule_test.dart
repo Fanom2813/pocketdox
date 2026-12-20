@@ -1,22 +1,13 @@
 // Ported from: tools/cron/schedule_test.go
-import 'package:pocketdox/src/tools/cron/schedule.dart';
+//
+// There is no Moment and no Schedule in Dart: Dox reads the expression, and a job is due at a DateTime.
+import 'package:pocketdox/src/tools/cron/cron.dart';
 import 'package:test/test.dart';
 
+import '../../support/cron_slots.dart';
 import '../../support/deterministic_json.dart';
 
 void main() {
-  test('NewMoment', () {
-    final DateTime date = DateTime.utc(2023, 5, 9, 15, 20);
-
-    final Moment m = Moment.fromTime(date);
-
-    expect(m.minute, 20);
-    expect(m.hour, 15);
-    expect(m.day, 9);
-    expect(m.month, 5);
-    expect(m.dayOfWeek, 2);
-  });
-
   group('NewSchedule', () {
     final List<(String, bool, String)> scenarios = <(String, bool, String)>[
       ('invalid', true, ''),
@@ -61,10 +52,10 @@ void main() {
 
     for (final (String cronExpr, bool expectError, String expectSchedule) in scenarios) {
       test(cronExpr, () {
-        Schedule? schedule;
+        Map<String, Object>? schedule;
         bool hasErr = false;
         try {
-          schedule = Schedule(cronExpr);
+          schedule = cronSlots(cronExpr);
         } on Object {
           hasErr = true;
         }
@@ -81,27 +72,32 @@ void main() {
     }
   });
 
-  group('ScheduleIsDue', () {
-    final List<(String, Moment, bool)> scenarios = <(String, Moment, bool)>[
-      ('* * * * *', Moment(minute: 0, hour: 0, day: 0, month: 0, dayOfWeek: 0), false),
-      ('* * * * *', Moment(minute: 1, hour: 1, day: 1, month: 1, dayOfWeek: 1), true),
-      ('5 * * * *', Moment(minute: 1, hour: 1, day: 1, month: 1, dayOfWeek: 1), false),
-      ('5 * * * *', Moment(minute: 5, hour: 1, day: 1, month: 1, dayOfWeek: 1), true),
-      ('* 2-6 * * 2,3', Moment(minute: 1, hour: 2, day: 1, month: 1, dayOfWeek: 1), false),
-      ('* 2-6 * * 2,3', Moment(minute: 1, hour: 2, day: 1, month: 1, dayOfWeek: 3), true),
-      ('* * 1,2,5,15-18 * *', Moment(minute: 1, hour: 1, day: 6, month: 1, dayOfWeek: 1), false),
-      ('* * 1,2,5,15-18/2 * *', Moment(minute: 1, hour: 1, day: 2, month: 1, dayOfWeek: 1), true),
-      ('* * 1,2,5,15-18/2 * *', Moment(minute: 1, hour: 1, day: 18, month: 1, dayOfWeek: 1), false),
-      ('* * 1,2,5,15-18/2 * *', Moment(minute: 1, hour: 1, day: 17, month: 1, dayOfWeek: 1), true),
-    ];
-
-    for (int i = 0; i < scenarios.length; i++) {
-      final (String cronExpr, Moment moment, bool expected) = scenarios[i];
-      test('$i-$cronExpr', () {
-        final Schedule schedule = Schedule(cronExpr);
-
-        expect(schedule.isDue(moment), expected);
-      });
+  test('ScheduleIsDue', () {
+    // 2024-01-01 is a Monday
+    for (final (String cronExpr, DateTime at, bool expected) in <(String, DateTime, bool)>[
+      ('* * * * *', DateTime(2024, 1, 1, 1, 1), true),
+      ('5 * * * *', DateTime(2024, 1, 1, 1, 1), false),
+      ('5 * * * *', DateTime(2024, 1, 1, 1, 5), true),
+      ('* 2-6 * * 2,3', DateTime(2024, 1, 1, 2, 1), false),
+      ('* 2-6 * * 2,3', DateTime(2024, 1, 3, 2, 1), true),
+      ('* * 1,2,5,15-18 * *', DateTime(2024, 1, 6, 1, 1), false),
+      ('* * 1,2,5,15-18/2 * *', DateTime(2024, 1, 2, 1, 1), true),
+      ('* * 1,2,5,15-18/2 * *', DateTime(2024, 1, 18, 1, 1), false),
+      ('* * 1,2,5,15-18/2 * *', DateTime(2024, 1, 17, 1, 1), true),
+      // (Dart only: a day of the month and of the week have to match both)
+      ('* * 13 * 5', DateTime(2024, 9, 13), true),
+      ('* * 13 * 5', DateTime(2024, 9, 6), false),
+      ('* * 13 * 5', DateTime(2024, 8, 13), false),
+    ]) {
+      expect(Job('', cronExpr, () {}).isDue(at), expected, reason: '$cronExpr at $at');
     }
+  });
+
+  // Dart only
+  test('what only Dox accepts is refused', () {
+    for (final String expr in <String>['* * * * MON', '* * * JAN *', '5/15 * * * *', '*  * * * *', ' * * * * *', '*/60 * * * *', '* * * * 5-7', '* * * * */7', '5-1 * * * *', '*/0 * * * *', '1, * * * *']) {
+      expect(() => parseCron(expr), throwsException, reason: expr);
+    }
+    expect(parseCron('5/1 */1 * * *').minutes, <int>{5});
   });
 }

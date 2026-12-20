@@ -90,3 +90,96 @@ declare namespace core {
     ws(): SocketDestination
   }
 }
+
+declare namespace cron {
+  interface Cron {
+    /** Adds a task of the Dox scheduler: `$app.cron().call("report", () => {...}).weekdays().dailyAt("08:00")`. */
+    call(name: string, handler: () => void | Promise<void>): ScheduledTask
+    /** Adds a task that runs a program. No shell is used. */
+    exec(executable: string, args?: string[], name?: string): ScheduledTask
+    /** Adds a task that runs `dox <command> <args>`. */
+    command(command: string, args?: string[], name?: string): ScheduledTask
+  }
+  /** A task of the Dox scheduler. Times are `HH:mm`, days go from 1 (Monday) to 7 (Sunday). */
+  interface ScheduledTask {
+    readonly name: string
+    nextRun(): time.Time | null
+    /** Any 5 field cron expression. A day of the month and a day of the week join with OR here. */
+    cron(expression: string): ScheduledTask
+    everySecond(): ScheduledTask
+    everyTwoSeconds(): ScheduledTask
+    everyFiveSeconds(): ScheduledTask
+    everyTenSeconds(): ScheduledTask
+    everyFifteenSeconds(): ScheduledTask
+    everyTwentySeconds(): ScheduledTask
+    everyThirtySeconds(): ScheduledTask
+    everyMinute(): ScheduledTask
+    everyTwoMinutes(): ScheduledTask
+    everyThreeMinutes(): ScheduledTask
+    everyFourMinutes(): ScheduledTask
+    everyFiveMinutes(): ScheduledTask
+    everyTenMinutes(): ScheduledTask
+    everyFifteenMinutes(): ScheduledTask
+    everyThirtyMinutes(): ScheduledTask
+    hourly(): ScheduledTask
+    daily(): ScheduledTask
+    weekly(): ScheduledTask
+    monthly(): ScheduledTask
+    quarterly(): ScheduledTask
+    yearly(): ScheduledTask
+    weekdays(): ScheduledTask
+    weekends(): ScheduledTask
+    mondays(): ScheduledTask
+    tuesdays(): ScheduledTask
+    wednesdays(): ScheduledTask
+    thursdays(): ScheduledTask
+    fridays(): ScheduledTask
+    saturdays(): ScheduledTask
+    sundays(): ScheduledTask
+    onOneServer(): ScheduledTask
+    onEveryServer(): ScheduledTask
+    hourlyAt(minute: number): ScheduledTask
+    everyTwoHours(minute?: number): ScheduledTask
+    everyThreeHours(minute?: number): ScheduledTask
+    everyFourHours(minute?: number): ScheduledTask
+    everySixHours(minute?: number): ScheduledTask
+    everyOddHour(minute?: number): ScheduledTask
+    dailyAt(time: string): ScheduledTask
+    at(time: string): ScheduledTask
+    twiceDaily(first?: number, second?: number): ScheduledTask
+    twiceDailyAt(first?: number, second?: number, minute?: number): ScheduledTask
+    weeklyOn(day: number, time?: string): ScheduledTask
+    monthlyOn(day: number, time?: string): ScheduledTask
+    twiceMonthly(first?: number, second?: number, time?: string): ScheduledTask
+    lastDayOfMonth(time?: string): ScheduledTask
+    quarterlyOn(day?: number, time?: string): ScheduledTask
+    yearlyOn(month?: number, day?: number, time?: string): ScheduledTask
+    days(days: number[]): ScheduledTask
+    timezone(name: string): ScheduledTask
+    between(start: string, end: string): ScheduledTask
+    unlessBetween(start: string, end: string): ScheduledTask
+    environments(names: string[]): ScheduledTask
+    when(filter: () => boolean | Promise<boolean>): ScheduledTask
+    skip(filter: () => boolean | Promise<boolean>): ScheduledTask
+    /** Skips a run while the last one still runs. The lock expires after 24 hours, or the given seconds. */
+    withoutOverlapping(expiresAfterSeconds?: number): ScheduledTask
+    /** A run that takes longer counts as failed. */
+    timeout(seconds: number): ScheduledTask
+    before(hook: () => void | Promise<void>): ScheduledTask
+    after(hook: () => void | Promise<void>): ScheduledTask
+    onSuccess(hook: () => void | Promise<void>): ScheduledTask
+    onFailure(hook: (error: Error) => void | Promise<void>): ScheduledTask
+    /** Only for exec() and command(). */
+    sendOutputTo(path: string): ScheduledTask
+    appendOutputTo(path: string): ScheduledTask
+    onOutput(hook: (output: string) => void | Promise<void>): ScheduledTask
+    pingBefore(url: string): ScheduledTask
+    thenPing(url: string): ScheduledTask
+    pingOnSuccess(url: string): ScheduledTask
+    pingOnFailure(url: string): ScheduledTask
+    pingBeforeIf(value: boolean, url: string): ScheduledTask
+    thenPingIf(value: boolean, url: string): ScheduledTask
+    pingOnSuccessIf(value: boolean, url: string): ScheduledTask
+    pingOnFailureIf(value: boolean, url: string): ScheduledTask
+  }
+}

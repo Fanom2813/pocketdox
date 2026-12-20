@@ -244,6 +244,43 @@ void main() {
       expect(job('later'), isNull);
     });
 
+    test('tasks of Dox', () async {
+      final JsApp js = await testJsApp(
+        files: hooks(r'''
+          globalThis.log = [];
+          $app.cron().call("report", () => { log.push("run"); })
+            .weekdays().dailyAt("08:00").timezone("Europe/Sofia")
+            .withoutOverlapping(60).timeout(5).when(() => true)
+            .before(() => { log.push("before"); })
+            .onSuccess(async () => { log.push("success"); });
+          $app.cron().call("fails", () => { throw new BadRequestError("oops"); })
+            .everyTenSeconds().onFailure((e) => { log.push(e.message); });
+          $app.cron().exec("sh", ["-c", "echo $0"], "shell").hourlyAt(5).onOutput((o) => { log.push(o.trim()); });
+          globalThis.next = $app.cron().call("next", () => {}).yearlyOn(6, 1, "17:00").nextRun().format("01-02 15:04");
+          cronRemove("next");
+        '''),
+      );
+      Job? job(String id) => js.app.cron().jobs().where((Job j) => j.id() == id).firstOrNull;
+      expect(job('report')!.expression(), '0 8 * * 1-5');
+      expect(js.app.cron().find('report')!.zone.name, 'Europe/Sofia');
+      expect(js.app.cron().find('fails')!.repeatSeconds, 10);
+      expect(job('next'), isNull);
+      expect(await js.run('next'), '06-01 17:00');
+      for (final String id in <String>['report', 'fails', 'shell']) {
+        await job(id)!.run();
+      }
+      expect(await js.run('log.join()'), matches(RegExp(r'^before,run,success,[Oo]ops\.?,sh$')));
+
+      await expectLater(
+        js.run(r'$app.cron().call("late", () => {})'),
+        throwsMessage(contains('can only be used at the top level')),
+      );
+      await expectLater(
+        testJsApp(files: hooks(r'$app.cron().call("bad", () => {}).dailyAt("25:00")')),
+        throwsA(anything),
+      );
+    });
+
     test('a bad expression', () async {
       await expectLater(
         testJsApp(files: hooks('cronAdd("test", "a b c", () => {})')),

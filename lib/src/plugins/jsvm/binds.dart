@@ -51,7 +51,7 @@ import '../../forms/test_s3_filesystem.dart';
 import '../../mails/record.dart' as mails;
 import '../../native/js_engine.dart' show JsException;
 import '../../tools/cast.dart';
-import '../../tools/cron/timezone.dart';
+import '../../tools/timezone.dart';
 import '../../tools/dbx/dbx.dart' as dbx;
 import '../../tools/filesystem/filesystem.dart' as filesystem;
 import '../../tools/mailer/mailer.dart' as mailer;

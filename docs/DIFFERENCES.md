@@ -34,7 +34,7 @@ Everything else is meant to behave the same. Each point below was found by compa
 
 ## Scripts
 
-New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). These parts of PocketBase are different:
+New features are in [hooks.md](hooks.md), [websockets.md](websockets.md) and [scheduler.md](scheduler.md). These parts of PocketBase are different:
 
 - A changed hook file is loaded without a restart, so `onBootstrap` and `onServe` do not run again.
 - `$app.reloadCachedCollections()` and `$app.reloadSettings()` inside of a transaction: the other threads reload after
@@ -45,6 +45,7 @@ New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). The
 - `$app.store()`: JSON values are shared by all threads. Other values, eg. records, are only seen by the thread that
   has set them, and a list or map has to be set again after a change.
 - Hooks can only be added while a file is loaded, not inside of a handler. `cronAdd()` works everywhere.
+- `$app.cron().setInterval()` counts in whole minutes, or in whole seconds (at least one) below a minute.
 - `$app.onServe()` does not exist. Use `routerAdd()`, `routerUse()` or `onBootstrap()`.
 - `TimeoutContext` limits a query with `query.withContext(ctx)`. `$app.withContext(ctx)` gives the same app, and
   `cancel()` does not stop work that runs.

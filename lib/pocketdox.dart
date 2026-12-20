@@ -4,6 +4,8 @@
 /// and validation.dart.
 library;
 
+export 'package:dox_scheduler/dox_scheduler.dart' show Schedule, ScheduledTask;
+
 export 'app/exception_handler.dart';
 export 'app/http/controllers/realtime.controller.dart';
 export 'app/http/middleware/body_limit.middleware.dart';
@@ -85,6 +87,7 @@ export 'src/plugins/jsvm/native.dart';
 export 'src/plugins/update/update.dart';
 export 'src/pocketbase.dart';
 export 'src/serve.dart' show serve;
+export 'src/tools/cron/cron.dart' show Cron, Timezone;
 export 'src/tools/hook/hook.dart';
 export 'src/tools/hook/tagged.dart';
 export 'src/tools/router/router.dart';

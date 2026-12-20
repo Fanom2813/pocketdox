@@ -249,6 +249,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.3"
+  dox_scheduler:
+    dependency: "direct main"
+    description:
+      name: dox_scheduler
+      sha256: "4f41b8e0dd5a3ccf230c933834ae3f557bd4e64105677fe0d25f45a4bc350c75"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.2.4"
   dox_storage:
     dependency: "direct main"
     description:
@@ -649,6 +657,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.22"
+  timezone:
+    dependency: "direct main"
+    description:
+      name: timezone
+      sha256: "9f4e5a1a0e4fef7dd3424842c0575db01bfb7a11730e8d55753fcd5c5c98767b"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.11.2"
   typed_data:
     dependency: transitive
     description:

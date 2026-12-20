@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io' show stderr;
 
 import '../../cmd/command.dart';
+import 'package:dox_scheduler/dox_scheduler.dart' show ScheduledTask;
 import 'package:pocketdox/app/services/websocket.service.dart';
 import '../../core/base.dart';
 import '../../core/collection_import.dart';
@@ -333,6 +334,12 @@ final List<HostType<Object>> appTypes = <HostType<Object>>[
     keep: {
       'add': _addCron,
       'mustAdd': _addCron,
+      'call': (c, a) {
+        final JsFunction f = a.of<JsFunction>(1);
+        return _addTask(c, a, (Cron n) => n.call(a.str(0), () async => callChecked(f, const [])));
+      },
+      'exec': (c, a) => _addTask(c, a, (Cron n) => n.exec(a.str(0), args: a.strings(1), name: _name(a))),
+      'command': (c, a) => _addTask(c, a, (Cron n) => n.command(a.str(0), args: a.strings(1), name: _name(a))),
     },
     methods: {
       'remove': (c, a) => _removeCron(c, a, a.str(0)),
@@ -354,6 +361,96 @@ final List<HostType<Object>> appTypes = <HostType<Object>>[
     pure: {'id': (j, a) => j.id(), 'expression': (j, a) => j.expression()},
     methods: {'run': (j, a) => j.run()},
     json: (j) => j.toJson(),
+  ),
+
+  // a task of Dox, see docs/scheduler.md
+  HostType<ScheduledTask>(
+    'ScheduledTask',
+    props: {'name': ((t) => t.name, null)},
+    pure: {'nextRun': (t, a) => t.nextRun(DateTime.now())},
+    // (all are `keep`, so that a wrong argument fails in its own line)
+    keep: {
+      'everySecond': (t, a) => t.everySecond(),
+      'everyTwoSeconds': (t, a) => t.everyTwoSeconds(),
+      'everyFiveSeconds': (t, a) => t.everyFiveSeconds(),
+      'everyTenSeconds': (t, a) => t.everyTenSeconds(),
+      'everyFifteenSeconds': (t, a) => t.everyFifteenSeconds(),
+      'everyTwentySeconds': (t, a) => t.everyTwentySeconds(),
+      'everyThirtySeconds': (t, a) => t.everyThirtySeconds(),
+      'everyMinute': (t, a) => t.everyMinute(),
+      'everyTwoMinutes': (t, a) => t.everyTwoMinutes(),
+      'everyThreeMinutes': (t, a) => t.everyThreeMinutes(),
+      'everyFourMinutes': (t, a) => t.everyFourMinutes(),
+      'everyFiveMinutes': (t, a) => t.everyFiveMinutes(),
+      'everyTenMinutes': (t, a) => t.everyTenMinutes(),
+      'everyFifteenMinutes': (t, a) => t.everyFifteenMinutes(),
+      'everyThirtyMinutes': (t, a) => t.everyThirtyMinutes(),
+      'hourly': (t, a) => t.hourly(),
+      'daily': (t, a) => t.daily(),
+      'weekly': (t, a) => t.weekly(),
+      'monthly': (t, a) => t.monthly(),
+      'quarterly': (t, a) => t.quarterly(),
+      'yearly': (t, a) => t.yearly(),
+      'weekdays': (t, a) => t.weekdays(),
+      'weekends': (t, a) => t.weekends(),
+      'mondays': (t, a) => t.mondays(),
+      'tuesdays': (t, a) => t.tuesdays(),
+      'wednesdays': (t, a) => t.wednesdays(),
+      'thursdays': (t, a) => t.thursdays(),
+      'fridays': (t, a) => t.fridays(),
+      'saturdays': (t, a) => t.saturdays(),
+      'sundays': (t, a) => t.sundays(),
+      'onOneServer': (t, a) => t.onOneServer(),
+      'onEveryServer': (t, a) => t.onEveryServer(),
+      'hourlyAt': (t, a) => t.hourlyAt(a.integer(0)),
+      'everyTwoHours': (t, a) => t.everyTwoHours(a.integer(0)),
+      'everyThreeHours': (t, a) => t.everyThreeHours(a.integer(0)),
+      'everyFourHours': (t, a) => t.everyFourHours(a.integer(0)),
+      'everySixHours': (t, a) => t.everySixHours(a.integer(0)),
+      'everyOddHour': (t, a) => t.everyOddHour(a.integer(0)),
+      'cron': (t, a) => t.cron(a.str(0)),
+      'dailyAt': (t, a) => t.dailyAt(a.str(0)),
+      'at': (t, a) => t.at(a.str(0)),
+      'timezone': (t, a) => t.timezone(a.str(0)),
+      'sendOutputTo': (t, a) => t.sendOutputTo(a.str(0)),
+      'appendOutputTo': (t, a) => t.appendOutputTo(a.str(0)),
+      'pingBefore': (t, a) => t.pingBefore(a.str(0)),
+      'thenPing': (t, a) => t.thenPing(a.str(0)),
+      'pingOnSuccess': (t, a) => t.pingOnSuccess(a.str(0)),
+      'pingOnFailure': (t, a) => t.pingOnFailure(a.str(0)),
+      'pingBeforeIf': (t, a) => t.pingBeforeIf(a.boolean(0), a.str(1)),
+      'thenPingIf': (t, a) => t.thenPingIf(a.boolean(0), a.str(1)),
+      'pingOnSuccessIf': (t, a) => t.pingOnSuccessIf(a.boolean(0), a.str(1)),
+      'pingOnFailureIf': (t, a) => t.pingOnFailureIf(a.boolean(0), a.str(1)),
+      'between': (t, a) => t.between(a.str(0), a.str(1)),
+      'unlessBetween': (t, a) => t.unlessBetween(a.str(0), a.str(1)),
+      'twiceDaily': (t, a) => t.twiceDaily(a.integer(0, 1), a.integer(1, 13)),
+      'twiceDailyAt': (t, a) => t.twiceDailyAt(a.integer(0, 1), a.integer(1, 13), a.integer(2)),
+      'weeklyOn': (t, a) => t.weeklyOn(a.integer(0), a.str(1, '00:00')),
+      'monthlyOn': (t, a) => t.monthlyOn(a.integer(0), a.str(1, '00:00')),
+      'lastDayOfMonth': (t, a) => t.lastDayOfMonth(a.str(0, '00:00')),
+      'twiceMonthly': (t, a) => t.twiceMonthly(a.integer(0, 1), a.integer(1, 16), a.str(2, '00:00')),
+      'quarterlyOn': (t, a) => t.quarterlyOn(a.integer(0, 1), a.str(1, '00:00')),
+      'yearlyOn': (t, a) => t.yearlyOn(a.integer(0, 1), a.integer(1, 1), a.str(2, '00:00')),
+      'days': (t, a) => t.days(<int>[for (final Object? d in a.items(0)) toInt(d)]),
+      'environments': (t, a) => t.environments(a.strings(0)),
+      'withoutOverlapping': (t, a) => a[0] == null ? t.withoutOverlapping() : t.withoutOverlapping(_seconds(a)),
+      'timeout': (t, a) => t.timeout(_seconds(a)),
+      'when': (t, a) => t.when(_filter(a)),
+      'skip': (t, a) => t.skip(_filter(a)),
+      'before': (t, a) => t.before(_hook(a)),
+      'after': (t, a) => t.after(_hook(a)),
+      'onSuccess': (t, a) => t.onSuccess(_hook(a)),
+      'onFailure': (t, a) {
+        final JsFunction f = a.of<JsFunction>(0);
+        return t.onFailure((Object e, _) async => callChecked(f, <Object?>[e is Exception ? e : AppError('$e')]));
+      },
+      'onOutput': (t, a) {
+        final JsFunction f = a.of<JsFunction>(0);
+        return t.onOutput((String output) async => callChecked(f, <Object?>[output]));
+      },
+    },
+    json: (t) => <String, Object?>{'name': t.name, 'expression': t.expression.expression},
   ),
 
   // ---- commands
@@ -495,6 +592,35 @@ FutureOr<Object?> _addCron(Cron c, Args a) {
 void _removeCron(Cron c, Args a, String id) {
   final FutureOr<Object?> Function(Args a)? remove = a.host.functions['cronRemove'];
   remove == null ? c.remove(id) : remove(Args(a.host, <Object?>[id]));
+}
+
+String? _name(Args a) => a[2] == null ? null : a.str(2);
+
+Duration _seconds(Args a) => Duration(milliseconds: (toDouble(a[0]) * 1000).round());
+
+Future<void> Function() _hook(Args a) {
+  final JsFunction f = a.of<JsFunction>(0);
+  return () async => callChecked(f, const []);
+}
+
+Future<bool> Function() _filter(Args a) {
+  final JsFunction f = a.of<JsFunction>(0);
+  return () async => Args(a.host, <Object?>[await callChecked(f, const [])]).boolean(0);
+}
+
+/// Makes a task of Dox with [make]. It is added when the file is loaded, as everything else.
+Object? _addTask(Cron c, Args a, ScheduledTask Function(Cron c) make) {
+  final BaseApp app = a.host.app;
+  final ScheduledTask task = make(
+    Cron(
+      onError: (String name, Object e, _) =>
+          app.logger().error('[cron] failed to execute task', ['name', name, 'error', errorMessage(e)]),
+    )..setTimezone(c.timezone),
+  );
+  final FutureOr<Object?> Function(Args a)? add = a.host.functions['cronTask'];
+  if (add != null) return add(Args(a.host, <Object?>[task]));
+  c.put(task);
+  return task;
 }
 
 /// What a cron job runs. Its errors go to the logs.

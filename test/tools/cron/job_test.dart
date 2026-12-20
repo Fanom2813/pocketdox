@@ -1,18 +1,17 @@
 // Ported from: tools/cron/job_test.go
 //
 // The Go test builds a Job with its private fields. The Dart Job takes the id, the
-// schedule and the function as positional constructor arguments.
+// expression and the function as positional constructor arguments.
 import 'dart:convert';
 
-import 'package:pocketdox/src/tools/cron/job.dart';
-import 'package:pocketdox/src/tools/cron/schedule.dart';
+import 'package:pocketdox/src/tools/cron/cron.dart';
 import 'package:test/test.dart';
 
 void main() {
   test('JobId', () {
     const String expected = 'test';
 
-    final Job j = Job(expected, Schedule('* * * * *'), () {});
+    final Job j = Job(expected, '* * * * *', () {});
 
     expect(j.id(), expected);
   });
@@ -20,9 +19,7 @@ void main() {
   test('JobExpr', () {
     const String expected = '1 2 3 4 5';
 
-    final Schedule s = Schedule(expected);
-
-    final Job j = Job('', s, () {});
+    final Job j = Job('', expected, () {});
 
     expect(j.expression(), expected);
   });
@@ -32,7 +29,7 @@ void main() {
 
     // Go: Job{} has a nil fn and Run() must not panic. A Dart Job has a required fn:
     // there is no nil case.
-    final Job j2 = Job('', Schedule('* * * * *'), () {
+    final Job j2 = Job('', '* * * * *', () {
       calls += '2';
     });
 
@@ -42,9 +39,7 @@ void main() {
   });
 
   test('JobMarshalJSON', () {
-    final Schedule s = Schedule('1 2 3 4 5');
-
-    final Job j = Job('test_id', s, () {});
+    final Job j = Job('test_id', '1 2 3 4 5', () {});
 
     expect(jsonEncode(j), '{"id":"test_id","expression":"1 2 3 4 5"}');
   });

@@ -5,9 +5,13 @@
 // hasStarted() are used. The job schedule is not exposed by the Dart Job, so its JSON
 // is built again from the job expression. Cron.mustAdd takes a required function in
 // Dart, so the nil case of Go is checked through add().
+import 'dart:async';
+
+import 'package:dox_scheduler/dox_scheduler.dart' show Schedule, ScheduleClock, ScheduleZone, ScheduledTask;
 import 'package:pocketdox/src/tools/cron/cron.dart';
 import 'package:test/test.dart';
 
+import '../../support/cron_slots.dart';
 import '../../support/deterministic_json.dart';
 
 void main() {
@@ -35,16 +39,16 @@ void main() {
   });
 
   // Dart only
-  test('the cache of the time zones has a limit', () {
-    final Timezone first = Timezone.load('Asia/Tokyo');
-    expect(Timezone.load('Asia/Tokyo'), same(first));
-    // other spellings of one file, like a request could send them
-    for (int i = 1; i <= 100; i++) {
-      Timezone.load('Asia/${'./' * i}Tokyo');
-    }
-    final Timezone again = Timezone.load('Asia/Tokyo');
-    expect(again, isNot(same(first)));
-    expect(again.offsetAt(DateTime.utc(2026)), 9 * 3600);
+  test('time zones', () {
+    final DateTime summer = DateTime.utc(2024, 7), winter = DateTime.utc(2024);
+    final Timezone sofia = Timezone.load('Europe/Sofia');
+    expect(<int>[sofia.offsetAt(winter), sofia.offsetAt(summer)], <int>[7200, 10800]);
+    expect(<String>[sofia.abbreviationAt(winter), sofia.abbreviationAt(summer)], <String>['EET', 'EEST']);
+    expect(sofia.offsetAt(DateTime.utc(2050, 7)), 10800);
+    expect(Timezone.load('US/Pacific').offsetAt(winter), -8 * 3600);
+    ScheduleZone('Europe/Sofia'); // (Dox loads its own data)
+    expect(Timezone.load('EET').offsetAt(summer), 10800);
+    expect(() => Timezone.load('../etc/passwd'), throwsException);
   });
 
   test('CronSetTimezone', () {
@@ -102,7 +106,7 @@ void main() {
         'test5': r'{"minutes":{"1":{}},"hours":{"2":{}},"days":{"3":{}},"months":{"4":{}},"daysOfWeek":{"5":{}}}',
       };
       expectedSchedules.forEach((String k, String v) {
-        expect(deterministicJson(Schedule(indexedJobs[k]!.expression()), keepTopLevelOrder: true), v, reason: 'Expected "$k" schedule');
+        expect(deterministicJson(cronSlots(indexedJobs[k]!.expression()), keepTopLevelOrder: true), v, reason: 'Expected "$k" schedule');
       });
     }
   });
@@ -177,61 +181,131 @@ void main() {
   });
 
   test('CronStartStop', () async {
-    // Go uses testing/synctest (fake clock) with a 250ms interval, 500ms and 1000ms sleeps.
-    // Dart runs with the real clock and its ticks are aligned to the interval, so the
-    // test starts right after a tick boundary: with a 200ms interval, 500ms give exactly
-    // 2 ticks and 900ms give exactly 4 (safe margin of ~90ms).
-    int test1 = 0;
-    int test2 = 0;
+    // Go uses testing/synctest (fake clock) with a 250ms interval. The interval of Dox is in seconds.
+    final List<String> calls = <String>[];
+    final _Clock clock = _Clock(DateTime.utc(2024, 1, 1, 10, 58, 30));
+    final Cron c = Cron(clock: clock)..setInterval(const Duration(seconds: 20));
+    void add(String id, String expr) => c.add(id, expr, () => calls.add('$id ${clock.time}'));
+    add('test1', '59 * * * *');
+    c.add('fails', '* * * * *', () => throw StateError('the job failed'));
 
-    final Cron c = Cron();
-
-    c.setInterval(const Duration(milliseconds: 200));
-
-    c.add('test1', '* * * * *', () {
-      test1++;
-    });
-
-    c.add('test2', '* * * * *', () {
-      test2++;
-    });
+    add('test0', '58 * * * *');
 
     // call twice start to check if the previous ticker will be reseted
-    await _alignToTick(const Duration(milliseconds: 200));
-    c.start();
-    c.start();
+    c
+      ..start()
+      ..start();
+    expect(c.hasStarted(), isTrue);
+    await clock.until(DateTime.utc(2024, 1, 1, 11));
+    expect(calls, <String>['test0 10:58:40', 'test1 10:59:00', 'test1 10:59:20', 'test1 10:59:40']);
 
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    // a job that comes or goes while it runs, in another zone
+    calls.clear();
+    c
+      ..setInterval(const Duration(minutes: 2))
+      ..setTimezone(Timezone.load('Asia/Tokyo'))
+      ..remove('test1');
+    add('test2', '1-4 20 * * 1');
+    await clock.until(DateTime.utc(2024, 1, 1, 11, 10));
+    expect(calls, <String>['test2 11:02:00', 'test2 11:04:00']);
 
     // call twice stop to ensure that the second stop is no-op
+    calls.clear();
+    c
+      ..stop()
+      ..stop();
+    expect(c.hasStarted(), isFalse);
+    add('test3', '* * * * *');
+    await clock.until(DateTime.utc(2024, 1, 1, 11, 20));
+    expect(calls, isEmpty);
+  });
+
+  // Dart only
+  test('tasks of Dox next to the jobs of PocketBase', () async {
+    final List<String> calls = <String>[];
+    final List<String> errors = <String>[];
+    final _Clock clock = _Clock(DateTime.utc(2024, 1, 1, 7, 58, 20));
+    final Cron c = Cron(clock: clock, onError: (String name, Object e, _) => errors.add('$name: $e'));
+    void Function() note(String id) =>
+        () => calls.add('$id ${clock.time}');
+
+    // (a schedule file of Dox works as it is)
+    void schedule(Schedule s) {
+      s.call('sofia', note('sofia')).weekdays().dailyAt('10:00').timezone('EET');
+      s.call('seconds', note('seconds')).everyThirtySeconds().between('07:58', '07:59');
+      s.call('filtered', note('filtered')).when(() => false);
+      s.call('fails', () => throw StateError('no')).cron('@hourly').onFailure((_, _) => calls.add('hook'));
+      s.exec('sh', args: <String>['-c', 'echo hi'], name: 'shell').yearly().onOutput((String o) => calls.add(o.trim()));
+    }
+
+    schedule(c);
+    final Completer<void> slow = Completer<void>();
+    c
+      ..call('slow', () {
+        note('slow')();
+        return slow.future;
+      }).withoutOverlapping()
+      ..add('pb', '* * * * *', note('pb'))
+      ..start();
+    expect(() => c.call('pb', () {}), throwsArgumentError);
+    await clock.until(DateTime.utc(2024, 1, 1, 8, 1));
     c.stop();
-    c.stop();
+    slow.complete();
 
-    int expectedCalls = 2;
+    List<String> of(String id) => calls.where((String s) => s.startsWith(id)).toList();
+    expect(of('sofia'), <String>['sofia 08:00:00']);
+    expect(of('seconds'), <String>['seconds 07:58:30', 'seconds 07:59:00', 'seconds 07:59:30']);
+    expect(of('filtered'), isEmpty);
+    expect(of('slow'), <String>['slow 07:59:00'], reason: 'the first run still runs');
+    expect(of('pb'), <String>['pb 07:59:00', 'pb 08:00:00', 'pb 08:01:00']);
+    expect(of('hook'), hasLength(1));
+    expect(errors, <String>['fails: Bad state: no']);
 
-    expect(test1, expectedCalls);
-    expect(test2, expectedCalls);
+    // the list of the API, which can also run them
+    final Map<String, Job> jobs = <String, Job>{for (final Job j in c.jobs()) j.id(): j};
+    expect(jobs['sofia']!.expression(), '0 10 * * 1-5');
+    await jobs['filtered']!.run();
+    await jobs['shell']!.run();
+    expect(calls, containsAll(<Object>[startsWith('filtered'), 'hi']));
 
-    // resume for 900ms
-    await _alignToTick(const Duration(milliseconds: 200));
-    c.start();
-
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-
-    c.stop();
-
-    expectedCalls += 4;
-
-    expect(test1, expectedCalls);
-    expect(test2, expectedCalls);
+    // (`remove` and `put` of a script that goes away)
+    final ScheduledTask task = c.find('sofia')!;
+    c.remove('sofia');
+    expect(c.find('sofia'), isNull);
+    c.put(task);
+    expect(c.total(), 7);
   });
 }
 
-/// _alignToTick waits until ~10ms after the next multiple of [interval] (the ticks of
-/// the Dart Cron are aligned to the wall clock).
-Future<void> _alignToTick(Duration interval) async {
-  final int step = interval.inMicroseconds;
-  final int now = DateTime.now().microsecondsSinceEpoch;
-  final int next = (now ~/ step + 1) * step;
-  await Future<void>.delayed(Duration(microseconds: next - now + 10000));
+/// A clock that only moves with [until].
+class _Clock implements ScheduleClock {
+  _Clock(this._now);
+
+  DateTime _now;
+  final List<(DateTime, Completer<void>)> _sleeps = <(DateTime, Completer<void>)>[];
+
+  String get time => _now.toIso8601String().substring(11, 19);
+
+  @override
+  DateTime now() => _now;
+
+  @override
+  Future<void> sleep(Duration duration) {
+    final Completer<void> c = Completer<void>();
+    _sleeps.add((_now.add(duration), c));
+    return c.future;
+  }
+
+  Future<void> until(DateTime end) async {
+    while (true) {
+      await pumpEventQueue();
+      if (!_now.isBefore(end)) return;
+      _now = _now.add(const Duration(seconds: 1));
+      _sleeps.removeWhere(((DateTime, Completer<void>) s) {
+        if (s.$1.isAfter(_now)) return false;
+        s.$2.complete();
+        return true;
+      });
+    }
+  }
 }

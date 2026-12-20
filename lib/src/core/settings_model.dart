@@ -437,7 +437,7 @@ class BackupsConfig extends _Config {
 void _checkCronExpression(Object? value) {
   if (value is! String || value == '') return; // nothing to check
   try {
-    Schedule(value);
+    parseCron(value);
   } on AppError catch (e) {
     throw validation.ValidationError('validation_invalid_cron', e.toString());
   }
