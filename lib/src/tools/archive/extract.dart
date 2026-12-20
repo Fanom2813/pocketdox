@@ -1,11 +1,14 @@
 // Ported from: tools/archive/extract.go
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
+import 'package:archive/archive_io.dart';
+import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
 import '../errors.dart';
-import 'zip.dart';
 
 /// Extract extracts the zip archive at "src" to "dest".
 ///
@@ -13,43 +16,71 @@ import 'zip.dart';
 /// Symbolic links, named pipes, sockets, or any other irregular files
 /// are skipped because they come with too many edge cases and ambiguities.
 ///
-/// The work is done in another isolate.
-Future<void> extract(String src, String dest) => Isolate.run(() => _extract(src, dest));
+/// The work is done in up to 4 other isolates, each with its share of the files.
+Future<void> extract(String src, String dest) async {
+  final int workers = min(4, Platform.numberOfProcessors);
+  await Future.wait(<Future<void>>[for (int i = 0; i < workers; i++) _extractInWorker(src, dest, i, workers)]);
+}
 
-void _extract(String src, String dest) {
-  final ZipReader zr = ZipReader(src);
+// a function of its own, so that the closure has nothing that can not be sent
+Future<void> _extractInWorker(String src, String dest, int worker, int workers) =>
+    Isolate.run(() => _extract(src, dest, worker, workers));
+
+void _extract(String src, String dest, int worker, int workers) {
+  final InputFileStream zip = InputFileStream(src);
   try {
     // normalize dest path to check later for Zip Slip
     final String root = p.normalize(p.absolute(dest));
-    for (final ZipEntry f in zr.entries) {
-      _extractFile(zr, f, root);
+    final Archive files = ZipDecoder().decodeStream(zip, verify: true);
+    for (int i = worker; i < files.length; i += workers) {
+      _extractFile(files[i], root);
     }
   } finally {
-    zr.close();
+    zip.closeSync();
   }
 }
 
 /// extractFile extracts the provided entry into "root/name" path,
 /// creating all the necessary path directories.
-void _extractFile(ZipReader zr, ZipEntry entry, String root) {
+void _extractFile(ArchiveFile entry, String root) {
   final String path = p.normalize('$root/${entry.name}');
 
   // check for Zip Slip
   if (!p.isWithin(root, path)) throw MessageException('invalid file path: $path');
 
   // allow only dirs or regular files
-  if (entry.isDir) {
+  final int type = entry.mode & 0xF000;
+  if (entry.isDirectory) {
     Directory(path).createSync(recursive: true);
-  } else if (entry.isRegular) {
+  } else if (type == 0x8000 || type == 0) {
     // ensure that the file path directories are created
     Directory(p.dirname(path)).createSync(recursive: true);
 
-    final RandomAccessFile f = File(path).openSync(mode: FileMode.write);
+    // (the default buffer is 1 MB for each file, which takes longer than to write a small one)
+    final OutputFileStream f = OutputFileStream(path, bufferSize: entry.size.clamp(1, 256 << 10));
     try {
-      if (entry.mode != 0) setFileMode(path, entry.mode);
-      zr.copyTo(entry, f);
+      _setFileMode(path, entry.mode);
+      entry.writeContent(f);
     } finally {
       f.closeSync();
     }
   }
+}
+
+typedef _ChmodC = Int Function(Pointer<Utf8> path, Uint32 mode);
+typedef _ChmodDart = int Function(Pointer<Utf8> path, int mode);
+
+final _ChmodDart? _chmod = Platform.isWindows
+    ? null
+    : DynamicLibrary.process().lookupFunction<_ChmodC, _ChmodDart>('chmod');
+
+/// Gives a just created file the permissions [mode], limited by the umask (like Go's os.OpenFile).
+void _setFileMode(String path, int mode) {
+  final _ChmodDart? chmod = _chmod;
+  if (chmod == null) return;
+  // dart:io creates with 0666 and the umask, so this tells what the umask allows
+  final int created = FileStat.statSync(path).mode & 0x1B6;
+  final int wanted = mode & (created | (created & 0x124) >> 2);
+  if (wanted == created) return;
+  using((Arena arena) => chmod(path.toNativeUtf8(allocator: arena), wanted));
 }

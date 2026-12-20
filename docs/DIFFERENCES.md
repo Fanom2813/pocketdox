@@ -67,3 +67,8 @@ New features are in [hooks.md](hooks.md), [websockets.md](websockets.md), [sched
   `record.getString('password:hash')` before that gets the right hash, but the isolate waits for it. Scripts do not block it.
 - Migrations in Go can not run. `migrate create` makes JavaScript files.
 - The OAuth2 avatar download (`isInternalIP`) refuses more addresses than PocketBase on purpose: 0.0.0.0/8, 100.64.0.0/10, 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4, 64:ff9b:1::/48, and IPv6 addresses that carry an internal IPv4 address (::ffff:0:0/96, ::/96, 64:ff9b::/96, 2002::/16).
+
+## Backups
+
+- Zip files of backups are a few bytes smaller: the time of a file is only in the list at the end, not also in front of its content.
+- Photos, videos and other files that are compressed already are stored in the zip as they are, which is much faster.

@@ -13,7 +13,7 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
-import '../tools/archive/zip.dart';
+import '../tools/archive/create.dart';
 import '../tools/errors.dart';
 import '../tools/filesystem/filesystem.dart' as filesystem;
 import '../tools/hook/hook.dart';

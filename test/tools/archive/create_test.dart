@@ -41,7 +41,8 @@ void main() {
 
     expect(p.basename(info.path), zipName);
 
-    const int expectedSize = 532;
+    // (532 in Go, which also writes the time of each of the 4 files in front of its content, 9 bytes)
+    const int expectedSize = 496;
     expect(await info.length(), expectedSize);
   });
 }
