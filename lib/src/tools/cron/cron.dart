@@ -129,7 +129,10 @@ class _DoxTask extends ScheduledTask {
   _DoxTask(super.name, super.callback, void Function(String name, Object error, StackTrace trace) onError) {
     onEveryServer(); // (only the first isolate has a scheduler that runs, so a lock is only for many servers)
     runInBackground(); // (a long task must not stop the other jobs)
-    onFailure((Object e, StackTrace s) => onError(name, e, s));
+    onFailure((Object e, StackTrace s) {
+      // (the arguments of a program can hold a secret, which must not be in the logs)
+      onError(name, e is ProcessException ? ProcessException(e.executable, const <String>[], e.message, e.errorCode) : e, s);
+    });
   }
 
   @override

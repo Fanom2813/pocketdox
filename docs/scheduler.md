@@ -55,6 +55,9 @@ Other than in a plain Dox app:
 - A task is `onEveryServer()` at first, because a PocketBase database belongs to one server. For `onOneServer()` with many
   servers set a shared store first, in Dart: `app.cron().lockStore = Dox().cache.store('redis')`.
 - `dox schedule:work` and the other `dox schedule` commands do not know these tasks.
+- The error of a failed program is logged without its arguments. But without a name of its own, the name of an `exec()` or
+  `command()` task is the whole command line, which is in the logs and the list of jobs. Give it a name when an argument
+  is a secret.
 - In scripts, `timeout()` and `withoutOverlapping()` take seconds.
 - "Run now" of the Admin UI runs the task with its hooks, without its filters and locks.
 

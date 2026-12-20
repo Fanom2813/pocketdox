@@ -221,6 +221,21 @@ void main() {
   });
 
   // Dart only
+  test('the arguments of a failed program are not in its error', () async {
+    final List<String> errors = <String>[];
+    final Cron c = Cron(onError: (String name, Object e, _) => errors.add('$name: $e'))
+      ..exec('sh', args: <String>['-c', 'exit 3', 's3cret'], name: 'fails')
+      ..exec('/no/such/program', args: <String>['s3cret'], name: 'missing');
+    for (final Job j in c.jobs()) {
+      await j.run();
+    }
+    expect(errors, <Matcher>[
+      allOf(startsWith('fails: '), contains('Exit code 3'), isNot(contains('s3cret'))),
+      allOf(startsWith('missing: '), contains('/no/such/program'), isNot(contains('s3cret'))),
+    ]);
+  });
+
+  // Dart only
   test('tasks of Dox next to the jobs of PocketBase', () async {
     final List<String> calls = <String>[];
     final List<String> errors = <String>[];
