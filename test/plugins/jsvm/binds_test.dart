@@ -590,6 +590,27 @@ void main() {
     expect(m2.email(), 'test@example.com');
   });
 
+  // Dart only: after a set, a script reads the value that Dart has (normalized), and the other fields still match.
+  test('a record after set', () async {
+    final JsApp js = await testJsApp();
+    expect(await js.run(r'''
+      const r = $app.findRecordById("demo1", "84nmscqy84lsi1t");
+      const before = [r.get("text"), r.get("number"), r.id];
+      r.set("number", "7");
+      r.set("select_many+", "optionA");
+      r.set("text", "changed");
+      r.set("id", "abc");
+      [before, r.get("number"), r.get("select_many"), r.getString("text"), r.get("email"), r.id]
+    '''), <Object?>[
+      <Object?>['test', 123456, '84nmscqy84lsi1t'],
+      7,
+      <Object?>['optionB', 'optionC', 'optionA'],
+      'changed',
+      'test@example.com',
+      'abc',
+    ]);
+  });
+
   test('BindCoreCollection', () async {
     final JsApp js = await testJsApp();
     final Collection m = (await js.run(r'''new Collection({ name: "test", createRule: "@request.auth.id != ''", fields: [{name: "title", "type": "text"}] })'''))! as Collection;
