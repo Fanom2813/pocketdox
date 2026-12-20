@@ -127,12 +127,17 @@ void main() {
           'pb_hooks/lib/a.js': 'export const a = "a";',
           'pb_hooks/lib/b.js': 'module.exports = "b";',
           'pb_hooks/views/a.html': 'Hi {{.name}}',
+          'pb_hooks/views/posts/b.html': "@include('a', { _: _ }) {{ appName }}",
           'pb_migrations/1800000001_inside.js': 'migrate((app) => app.save(new Collection({ type: "base", name: "inside" })))',
         },
       ),
     );
     expect(await host.evaluate('got'), 'ab');
     expect(await host.evaluate(r'$template.loadFiles(`${__hooks}/views/a.html`).render({ name: "<b>" })'), 'Hi &lt;b&gt;');
+    expect(
+      await host.evaluate(r'$template.addGlobals({ appName: "A&B" }).view("posts/b").render({ name: "<b>" })'),
+      'Hi &lt;b&gt; A&amp;B',
+    );
     expect(await host.evaluate(r'toString($os.readFile(`${__hooks}/views/a.html`))'), 'Hi {{.name}}');
     await app.runAppMigrations();
     expect(app.findCollectionByNameOrId('inside').name, 'inside');

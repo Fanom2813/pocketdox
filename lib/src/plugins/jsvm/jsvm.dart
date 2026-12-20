@@ -356,7 +356,7 @@ class _Plugin {
       types: hostTypes,
       functions: <String, FutureOr<Object?> Function(Args a)>{
         ...hostFunctions,
-        ...templateFunctions(Registry(embedded: _files.embedded)),
+        ...templateFunctions(Registry(embedded: _files.embedded, viewsDir: p.join(_hooksDir, 'views'))),
         if (_files.embedded.isNotEmpty)
           r'$os.readFile': (Args a) {
             final String? text = _files.embedded[p.normalize(a.str(0))];

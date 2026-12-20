@@ -16,7 +16,7 @@ import '../core/record_tokens.dart';
 import '../core/settings_model.dart';
 import '../tools/hook/tagged.dart';
 import '../tools/mailer/mailer.dart' as mailer;
-import '../tools/template/escape.dart' show goHtmlEscape;
+import '../tools/html_entities.dart' show goHtmlEscape;
 import 'templates/layout.dart';
 
 /// SendRecordAuthAlert sends a new device login alert to the specified auth record.

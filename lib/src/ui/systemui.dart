@@ -6,7 +6,7 @@
 // Go renders its html/template files. These pages have only a few plain values, so they are Dart strings.
 import 'dart:io';
 
-import 'package:pocketdox/src/tools/template/escape.dart' show goHtmlEscape;
+import 'package:pocketdox/src/tools/html_entities.dart' show goHtmlEscape;
 import 'package:pocketdox/src/ui/ui.dart';
 
 /// The stylesheet of the Dashboard, or an empty string without one.

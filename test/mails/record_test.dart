@@ -2,7 +2,7 @@
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/record_query.dart';
 import 'package:pocketdox/src/mails/record.dart';
-import 'package:pocketdox/src/tools/template/escape.dart' show goHtmlEscape;
+import 'package:pocketdox/src/tools/html_entities.dart' show goHtmlEscape;
 import 'package:test/test.dart';
 
 import '../support/test_app.dart';

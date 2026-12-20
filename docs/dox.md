@@ -51,6 +51,7 @@ Dox does the work where the answer to the client stays the one of PocketBase.
 | Cron | `dox_scheduler` reads the expressions and runs the jobs, behind the `Cron` of PocketBase (`lib/src/tools/cron`). Ours are the macros, the stricter syntax, and jobs that are added to one isolate later (`lib/src/core/cron_share.dart`). All methods of Dox tasks work too, see [scheduler.md](scheduler.md) |
 | Logs | Ours is the logger of PocketBase (`lib/src/tools/logger`): levels are numbers, attributes can be grouped, and the logs go into the database. The `Logger` of Dox only writes lines. The two are joined, see [logging.md](logging.md) |
 | Time zones | The `timezone` package, which `dox_scheduler` uses too. Its data needs about 25 MB in an isolate that uses a named zone |
+| `$template` | `dox_view` parses and runs the templates. Ours is the translation of the usual actions of Go (`lib/src/tools/template/translate.dart`), which also makes values safe in URLs, scripts and styles, because `dox_view` only escapes HTML. See [templates.md](templates.md) |
 | Zip files of backups | The `archive` package, in a worker isolate. Dox has nothing for archives |
 | S3 | The signature is from `dox_storage`, the rest is our own |
 

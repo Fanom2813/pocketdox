@@ -114,3 +114,16 @@ String unescapeHtml(String s) {
     return m[0]!;
   });
 }
+
+/// Go's `html.EscapeString`.
+String goHtmlEscape(String s) => s.replaceAllMapped(
+  RegExp('[\x00"&\'<>]'),
+  (Match m) => switch (m[0]) {
+    '\x00' => '\ufffd',
+    '&' => '&amp;',
+    '<' => '&lt;',
+    '>' => '&gt;',
+    '"' => '&#34;',
+    _ => '&#39;',
+  },
+);

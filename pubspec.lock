@@ -274,7 +274,7 @@ packages:
     source: hosted
     version: "3.2.1"
   dox_view:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dox_view
       sha256: "05d17895ea1525078a98e46113b43b8858600d8f2edfc3d38cfa1a708ca01167"

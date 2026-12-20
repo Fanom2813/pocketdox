@@ -335,10 +335,10 @@ String formatValue(Object? v) {
   return v.toString();
 }
 
-/// `%v` of a float: an exponent below 1e-4 and from 1e21.
+/// `%v` of a float: an exponent below 1e-4 and from 1e6.
 String _formatG(double v) {
   final double a = v.abs();
-  if (v == 0 || !v.isFinite || a >= 1e-4 && a < 1e21) return formatFloat(v);
+  if (v == 0 || !v.isFinite || a >= 1e-4 && a < 1e6) return formatFloat(v);
   final String s = v.toStringAsExponential();
   final int e = s.indexOf('e');
   final String exp = s.substring(e + 2).padLeft(2, '0');

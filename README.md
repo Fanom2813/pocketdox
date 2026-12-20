@@ -50,6 +50,7 @@ The [PocketBase documentation](https://pocketbase.io/docs/js-overview/) applies.
 what is new, and [docs/websockets.md](docs/websockets.md) has the WebSocket routes.
 [docs/scheduler.md](docs/scheduler.md) has the scheduled tasks of Dox, next to `cronAdd()`.
 [docs/mail.md](docs/mail.md) sends mails with Resend, SES, Mailgun and others.
+[docs/templates.md](docs/templates.md) has the HTML templates.
 [docs/logging.md](docs/logging.md) joins the logs of PocketBase and Dox, eg. for JSON lines in the terminal.
 
 ## Your own Dart code

@@ -214,3 +214,12 @@ declare namespace cron {
     pingOnFailureIf(value: boolean, url: string): ScheduledTask
   }
 }
+
+declare namespace template {
+  interface Registry {
+    /** Adds values that every template can use, as `{{ appName }}`. */
+    addGlobals(values: { [key: string]: any }): Registry
+    /** The template `pb_hooks/views/{name}.html`. It finds its layouts and components in the same folder. */
+    view(name: string): Renderer
+  }
+}

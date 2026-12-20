@@ -52,6 +52,7 @@ New features are in [hooks.md](hooks.md), [websockets.md](websockets.md), [sched
   `cancel()` does not stop work that runs.
 - `e.request.body` has no text for a multipart form. Use `e.bindBody()` and `e.findUploadedFiles()`.
 - Of `e.request.url` only `rawQuery` and `path` can be set.
+- `$template` runs on the views of Dox. The usual templates work, some functions and places do not: see [templates.md](templates.md).
 - The functions of `$template.addFuncs()` can read from the database, but not wait (`$http.send()`, `$app.save()`).
 - `$dbx` statements in logs have `?` for their values.
 - The `Command` class has no shell completion, help templates or flag groups.

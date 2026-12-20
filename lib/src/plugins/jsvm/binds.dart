@@ -1139,6 +1139,11 @@ Map<String, FutureOr<Object?> Function(Args a)> templateFunctions(template.Regis
     });
     return null;
   },
+  r'$template.addGlobals': (a) {
+    registry.addGlobals(a.map(0));
+    return null;
+  },
+  r'$template.view': (a) => registry.view(a.str(0)),
   r'$template.loadFiles': (a) => registry.loadFiles(a.restStrings(0)),
   r'$template.loadString': (a) => registry.loadString(a.str(0)),
   r'$template.loadFS': (a) => registry.loadFS(a[0] is DirFS ? a.of<DirFS>(0).dir : a.str(0), a.restStrings(1)),
