@@ -3,22 +3,22 @@
 // The routes are in api.dart and web.dart. They go through the router of PocketBase, because hooks can add routes and
 // add or remove the middlewares of each one, and from there into the route table of Dox.
 //
-// Static is in lib/app/services/static_files.dart. WrapStdHandler, WrapStdMiddleware and MustSubFS are for Go types.
+// Static is in lib/app/services/static_files.service.dart. WrapStdHandler, WrapStdMiddleware and MustSubFS are for Go types.
 import 'package:dox_core/dox_core.dart' as dox;
 
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
 import 'package:pocketdox/app/http/middleware/cors.middleware.dart';
+import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
-import 'package:pocketdox/app/services/realtime_events.dart';
-import 'package:pocketdox/app/services/ui_extensions.dart';
+import 'package:pocketdox/app/services/realtime_events.service.dart';
+import 'package:pocketdox/app/services/ui_extensions.service.dart';
 import 'package:pocketdox/config/serve.dart';
 import 'package:pocketdox/routes/api.dart';
 import 'package:pocketdox/routes/web.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/http/dox_routes.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/router/router.dart';
 
 /// The router of a Dox app for everything of PocketDox. It needs the PocketProvider.

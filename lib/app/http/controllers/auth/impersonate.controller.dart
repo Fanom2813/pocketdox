@@ -1,6 +1,6 @@
 // Ported from: apis/record_auth_impersonate.go
-import 'package:pocketdox/app/services/record_auth.dart';
-import 'package:pocketdox/app/services/record_auth_response.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
+import 'package:pocketdox/app/services/record_auth_response.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/record_model.dart';

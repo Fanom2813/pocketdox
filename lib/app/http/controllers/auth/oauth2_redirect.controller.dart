@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:pocketdox/app/http/controllers/realtime.controller.dart' show realtimeClientIPKey;
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
-import 'package:pocketdox/app/services/realtime_hub.dart';
-import 'package:pocketdox/app/services/record_auth.dart';
+import 'package:pocketdox/app/services/realtime_hub.service.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/event_request.dart';

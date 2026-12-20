@@ -12,11 +12,8 @@ import 'dart:typed_data';
 import 'package:dox_core/dox_core.dart' show Dox, IsolateBus;
 import 'package:dox_http_native/dox_http_native.dart' show NativeWebSocket;
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/collection_query.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/record_model_auth.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/router/router.dart';
 import 'package:pocketdox/src/tools/security/security.dart';
 

@@ -20,6 +20,7 @@ import 'package:dox_core/router/route_data.dart';
 import 'package:dox_core/router/route_index.dart' show RouteMatch;
 import 'package:dox_core/utils/utils.dart' show requestPath;
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
+import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';

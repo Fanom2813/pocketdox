@@ -6,8 +6,8 @@
 import 'dart:async';
 
 import 'package:dox_core/testing.dart' show TestResponse;
-import 'package:pocketdox/app/services/record_auth_response.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_auth_response.service.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/auth_origin_model.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/collection_model.dart';

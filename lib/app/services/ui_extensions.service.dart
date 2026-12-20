@@ -4,10 +4,11 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/app/http/middleware/gzip.middleware.dart';
-import 'package:pocketdox/app/services/static_files.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/serve_event.dart';
+import 'package:pocketdox/src/tools/router/response.dart';
 import 'package:pocketdox/src/tools/router/router.dart';
 import 'package:pocketdox/src/ui/ui.dart';
 
@@ -16,7 +17,7 @@ const String defaultCSP =
 
 /// Sets the caching and the CSP of the Dashboard files.
 void setUIHeaders(RequestEvent e, {bool cache = true}) {
-  final header = e.response.header();
+  final ResponseHeader header = e.response.header();
   if (cache && !e.app.isDev()) header.setIfEmpty('Cache-Control', 'max-age=1209600, stale-while-revalidate=86400');
   header.setIfEmpty('Content-Security-Policy', defaultCSP);
 }

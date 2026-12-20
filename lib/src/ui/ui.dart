@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
-import 'package:pocketdox/app/services/static_files.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
 import '../core/event_request.dart';
 import '../native/bindings.dart';
 import '../tools/filesystem/serve_content.dart';

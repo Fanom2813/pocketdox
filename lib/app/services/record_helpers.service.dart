@@ -4,16 +4,13 @@
 import 'dart:async';
 
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/errors.dart';
-import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/field_relation.dart';
 import 'package:pocketdox/src/core/record_field_resolver.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/record_query.dart' show AppRecords, QueryFilter;
-import 'package:pocketdox/src/core/record_query_expand.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';
+import 'package:pocketdox/src/tools/hook/tagged.dart';
 import 'package:pocketdox/src/tools/router/error.dart';
 import 'package:pocketdox/src/tools/search/search.dart' show FilterData, filterQueryParam, sortQueryParam;
 
@@ -65,7 +62,7 @@ FutureOr<void> triggerRecordEnrichHooks(
 ) {
   if (records.isEmpty) return null;
 
-  final enrichHook = app.onRecordEnrich();
+  final TaggedHook<RecordEnrichEvent> enrichHook = app.onRecordEnrich();
   // without hooks there is nothing to run in between
   if (enrichHook.length() == 0) return finalizer();
 
@@ -226,7 +223,7 @@ ApiError firstApiError(Object? err, [ApiError? fallback]) =>
 /// It could be usually used to allow propagating an error or writing
 /// custom response from within the wrapped transaction block.
 FutureOr<void> execAfterSuccessTx(App app, FutureOr<void> Function() fn, {bool checkTx = true}) {
-  final txInfo = app.txInfo();
+  final TxAppInfo? txInfo = app.txInfo();
   if (txInfo == null || !checkTx) return fn();
   txInfo.onComplete((Object? txErr) => txErr == null ? fn() : null);
 }

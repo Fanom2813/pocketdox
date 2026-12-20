@@ -1,9 +1,9 @@
 // Ported from: apis/record_auth_refresh.go
 import 'dart:async';
 
-import 'package:pocketdox/app/http/middleware/default.middleware.dart';
-import 'package:pocketdox/app/services/record_auth.dart';
-import 'package:pocketdox/app/services/record_auth_response.dart';
+import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
+import 'package:pocketdox/app/services/record_auth_response.service.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/record_tokens.dart';

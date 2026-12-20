@@ -7,6 +7,7 @@ import 'package:dox_core/dox_core.dart';
 import 'package:pocketdox/app/exception_handler.dart';
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart' show maxRequestBody;
 import 'package:pocketdox/providers/pocket_provider.dart';
+import 'package:pocketdox/providers/realtime_provider.dart';
 import 'package:pocketdox/routes/pocket_router.dart';
 import 'package:pocketdox/src/tools/security/security.dart';
 
@@ -45,7 +46,11 @@ class PocketConfig extends AppConfig {
          tls: certificatePath == null ? null : TlsOptions(certificatePath: certificatePath, keyPath: keyPath!),
          // The Dart VM runs at most 8 isolates of one program at the same time, more only cost memory.
          totalIsolate: isolates ?? min(Platform.numberOfProcessors, 8),
-         providers: <DoxProvider>[?provider, ...providers],
+         // (the realtime one needs the app of the first)
+         providers: <DoxProvider>[
+           if (provider != null) ...<DoxProvider>[provider, RealtimeProvider(allowedOrigins: provider.allowedOrigins)],
+           ...providers,
+         ],
          // (Dox takes the first one of two equal routes)
          routers: <Router>[...routers, PocketRouter()],
        );

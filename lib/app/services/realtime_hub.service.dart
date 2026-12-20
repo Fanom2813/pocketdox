@@ -13,7 +13,6 @@ import 'dart:typed_data';
 import 'package:dox_core/dox_core.dart' show Dox, IsolateBus;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/record_query.dart';
 import 'package:pocketdox/src/tools/subscriptions/subscriptions.dart';
 
 /// RealtimeClientAuthKey is the name of the realtime client store key that holds its auth state.

@@ -8,13 +8,14 @@ import 'dart:io';
 import 'package:dox_core/dox_core.dart' show BodyKind, DoxRequest, RequestFile;
 import 'package:pocketdox/app/http/controllers/record.controller.dart';
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/event_request_batch.dart';
 import 'package:pocketdox/src/core/json_load.dart';
 import 'package:pocketdox/src/core/record_model.dart';
+import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/src/tools/cast.dart';
 import 'package:pocketdox/src/tools/filesystem/filesystem.dart' as filesystem;
 import 'package:pocketdox/src/tools/router/router.dart';
@@ -28,7 +29,7 @@ abstract final class BatchController {
   /// json under the @jsonPayload field and file keys need to follow the
   /// pattern "requests.N.fileField" or  requests[N].fileField.
   static Future<void> store(RequestEvent e) async {
-    final settings = e.app.settings().batch;
+    final BatchConfig settings = e.app.settings().batch;
     if (!settings.enabled || settings.maxRequests <= 0) throw e.forbiddenError('Batch requests are not allowed.');
 
     // for now always limit

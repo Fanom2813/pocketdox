@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/events.dart';

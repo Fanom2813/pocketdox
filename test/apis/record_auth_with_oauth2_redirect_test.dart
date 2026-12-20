@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:pocketdox/app/http/controllers/realtime.controller.dart';
-import 'package:pocketdox/app/services/record_auth.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
 import 'package:pocketdox/app/http/controllers/auth/oauth2_redirect.controller.dart';
 import 'package:pocketdox/src/tools/subscriptions/client.dart';
 import 'package:pocketdox/src/tools/subscriptions/message.dart';

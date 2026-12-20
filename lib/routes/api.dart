@@ -21,17 +21,17 @@ import 'package:pocketdox/app/http/controllers/record.controller.dart';
 import 'package:pocketdox/app/http/controllers/settings.controller.dart';
 import 'package:pocketdox/app/http/controllers/sql.controller.dart';
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
+import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
 import 'package:pocketdox/src/core/event_request.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/router/router.dart';
 
 typedef _Group = RouterGroup<RequestEvent>;
 typedef _Middleware = Handler<RequestEvent>;
 
 /// Registers the REST API. [api] is the group "/api".
-void apiRoutes(_Group api) {
+void apiRoutes(RouterGroup<RequestEvent> api) {
   api.group('/settings').bind(<_Middleware>[requireSuperuserAuth()])
     ..get('', SettingsController.index)
     ..patch('', SettingsController.update)

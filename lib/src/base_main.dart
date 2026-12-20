@@ -2,7 +2,7 @@
 import 'package:path/path.dart' as p;
 
 import 'package:pocketdox/src/serve.dart';
-import 'package:pocketdox/app/services/static_files.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
 import 'core/base.dart';
 import 'core/serve_event.dart';
 import 'plugins/ghupdate/ghupdate.dart';

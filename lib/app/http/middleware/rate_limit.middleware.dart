@@ -4,7 +4,6 @@
 import 'dart:typed_data';
 
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/settings_model.dart';

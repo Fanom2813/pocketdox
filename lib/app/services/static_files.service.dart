@@ -67,7 +67,7 @@ extension EventFileFS on RequestEvent {
 
     await serveContent(
       response,
-      this.request,
+      request,
       p.basename(file.path),
       stat.modified,
       stat.size,

@@ -13,14 +13,15 @@ lib/
   app/
     http/controllers/         # one controller for each part of the API, *.controller.dart
       auth/                   # the logins of the auth collections
-    http/middleware/          # *.middleware.dart
-    services/                 # realtime, WebSockets, certificates, static files and what controllers share
+    http/middleware/          # *.middleware.dart (auth.middleware.dart has the auth ones of PocketBase)
+    services/                 # *.service.dart: realtime, WebSockets, certificates, static files and what controllers share
     exception_handler.dart    # errors that Dox finds before a route runs, as PocketBase answers them
   config/
     app.dart                  # PocketConfig, the AppConfig of Dox
     serve.dart                # ServeConfig, the options of the `serve` command
   providers/
     pocket_provider.dart      # starts and stops the app in every isolate
+    realtime_provider.dart    # joins the isolates for realtime, WebSockets and cron jobs (PocketConfig adds it)
   routes/
     api.dart                  # every route of the REST API
     web.dart                  # the Dashboard

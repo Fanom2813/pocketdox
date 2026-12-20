@@ -3,9 +3,9 @@
 import 'dart:async';
 
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
-import 'package:pocketdox/app/services/record_auth.dart';
-import 'package:pocketdox/app/services/record_auth_response.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
+import 'package:pocketdox/app/services/record_auth_response.service.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/events.dart';

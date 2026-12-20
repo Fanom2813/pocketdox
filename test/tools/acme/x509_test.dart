@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:pocketdox/app/services/cert_manager.dart';
+import 'package:pocketdox/app/services/cert_manager.service.dart';
 import 'package:pocketdox/src/tools/acme/x509.dart';
 import 'package:pocketdox/src/tools/security/jwt_keys.dart';
 import 'package:test/test.dart';

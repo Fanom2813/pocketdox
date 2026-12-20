@@ -1,4 +1,4 @@
-// Ported from: apis/realtime.go (the changes of the records are in lib/app/services/realtime_events.dart)
+// Ported from: apis/realtime.go (the changes of the records are in lib/app/services/realtime_events.service.dart)
 //
 // Differences: a change of a record looks only at the clients that subscribe to it, clients with the same
 // login and the same subscription share one check and one message, and the clients of the other isolates are
@@ -6,17 +6,16 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:pocketdox/app/services/realtime_events.dart';
-import 'package:pocketdox/app/services/realtime_hub.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
-import 'package:pocketdox/src/core/event_request.dart';
+import 'package:pocketdox/app/services/realtime_events.service.dart';
+import 'package:pocketdox/app/services/realtime_hub.service.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/json_load.dart';
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/tools/subscriptions/subscriptions.dart';
 import 'package:pocketdox/src/tools/validation/validation.dart' as validation;
 
-export 'package:pocketdox/app/services/realtime_hub.dart' show realtimeClientAuthKey;
+export 'package:pocketdox/app/services/realtime_hub.service.dart' show realtimeClientAuthKey;
 
 /// /api/realtime
 abstract final class RealtimeController {

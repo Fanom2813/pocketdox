@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io' show stderr;
 
 import '../../cmd/command.dart';
-import 'package:pocketdox/app/services/websocket.dart';
+import 'package:pocketdox/app/services/websocket.service.dart';
 import '../../core/base.dart';
 import '../../core/collection_import.dart';
 import '../../core/db_model.dart';

@@ -11,7 +11,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:pocketdox/src/http/dox_routes.dart';
-import 'package:pocketdox/app/services/websocket.dart';
+import 'package:pocketdox/app/services/websocket.service.dart';
 import '../../core/base.dart';
 import '../../core/cron_share.dart';
 import '../../core/errors.dart';
@@ -214,7 +214,7 @@ class _Scripts {
       routes.add((a.str(0).toUpperCase(), a.str(1), h, m));
       return null;
     },
-    // RouterAddWS registers a WebSocket route (see lib/app/services/websocket.dart).
+    // RouterAddWS registers a WebSocket route (see lib/app/services/websocket.service.dart).
     'routerAddWS': (Args a) {
       _onlyWhileLoading('routerAddWS');
       final List<Handler<RequestEvent>> m = _middlewares('routerAddWS', a.items(2));

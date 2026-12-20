@@ -1,5 +1,5 @@
 // Ported from: apis/record_auth_methods.go
-import 'package:pocketdox/app/services/record_auth.dart';
+import 'package:pocketdox/app/services/record_auth.service.dart';
 import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/tools/auth/auth.dart' as auth;

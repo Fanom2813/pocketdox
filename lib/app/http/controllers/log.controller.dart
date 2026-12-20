@@ -2,7 +2,6 @@
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/log_model.dart';
-import 'package:pocketdox/src/core/log_query.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';
 import 'package:pocketdox/src/tools/search/search.dart' as search;
 

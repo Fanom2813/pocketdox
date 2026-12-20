@@ -4,18 +4,15 @@ import 'dart:math';
 
 import 'package:dox_core/dox_core.dart' show BodyKind;
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/errors.dart';
-import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/field.dart';
 import 'package:pocketdox/src/core/field_file.dart';
 import 'package:pocketdox/src/core/field_password.dart';
 import 'package:pocketdox/src/core/record_field_resolver.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/record_query.dart' show AppRecords;
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/src/forms/record_upsert.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';
@@ -244,7 +241,7 @@ abstract final class RecordController {
     // available when accessing requestInfo.body
     requestInfo.body = data;
 
-    final filters = ruleFilter(e.app, collection, requestInfo, collection.updateRule);
+    final List<QueryFilter> filters = ruleFilter(e.app, collection, requestInfo, collection.updateRule);
     if (filters.isNotEmpty) {
       // refetch with access checks
       try {

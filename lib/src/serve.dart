@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:dox_core/dox_core.dart' as dox;
 import 'package:path/path.dart' as p;
 
-import '../app/services/cert_manager.dart';
+import '../app/services/cert_manager.service.dart';
 import '../config/app.dart';
 import '../config/serve.dart';
 import '../providers/pocket_provider.dart';

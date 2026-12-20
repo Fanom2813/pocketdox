@@ -1,7 +1,6 @@
 // Ported from: apis/settings.go
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/forms/apple_client_secret_create.dart';
 import 'package:pocketdox/src/forms/test_email_send.dart';

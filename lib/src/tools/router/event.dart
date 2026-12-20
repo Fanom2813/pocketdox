@@ -1,6 +1,6 @@
 // Ported from: tools/router/event.go
 //
-// Not ported: xml bodies and xml responses, fileFS is in lib/app/services/static_files.dart.
+// Not ported: xml bodies and xml responses, fileFS is in lib/app/services/static_files.service.dart.
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

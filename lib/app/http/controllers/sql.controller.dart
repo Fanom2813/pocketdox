@@ -6,10 +6,9 @@ import 'dart:async';
 import 'dart:isolate';
 
 import 'package:pocketdox/app/http/controllers/collection.controller.dart' show queryFromBody;
-import 'package:pocketdox/app/services/record_helpers.dart';
+import 'package:pocketdox/app/services/record_helpers.service.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/db_connect.dart';
-import 'package:pocketdox/src/core/db_tx.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';

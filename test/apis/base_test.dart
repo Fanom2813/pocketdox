@@ -10,7 +10,7 @@ import 'dart:io';
 
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:path/path.dart' as p;
-import 'package:pocketdox/app/services/static_files.dart';
+import 'package:pocketdox/app/services/static_files.service.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:test/test.dart';

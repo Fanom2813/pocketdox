@@ -5,16 +5,12 @@ import 'dart:io';
 import 'package:dox_core/dox_core.dart' as dox;
 
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart' show useBodyLimitsOf;
-import 'package:pocketdox/app/services/installer.dart';
-import 'package:pocketdox/app/services/realtime_hub.dart';
-import 'package:pocketdox/app/services/websocket.dart';
+import 'package:pocketdox/app/services/installer.service.dart';
 import 'package:pocketdox/config/serve.dart';
 import 'package:pocketdox/routes/pocket_router.dart';
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/cron_share.dart';
 import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:pocketdox/src/http/dox_routes.dart';
 import 'package:pocketdox/src/native/bindings.dart' show raiseOpenFiles;
 import 'package:pocketdox/src/native/shared.dart';
@@ -50,6 +46,9 @@ class PocketProvider extends dox.DoxProvider {
   final ServeConfig _config;
   final AppSetup? _setup;
 
+  /// The CORS origins of the WebSockets, for the RealtimeProvider.
+  List<String> get allowedOrigins => _config.allowedOrigins;
+
   /// The app that the main isolate already has.
   static BaseApp? _primaryApp;
 
@@ -69,11 +68,6 @@ class PocketProvider extends dox.DoxProvider {
     final BaseApp app = _app = _primaryApp ?? await _newApp();
     dox.Dox().ioc.instance<BaseApp>(app);
     useBodyLimitsOf(app);
-    RealtimeHub.of(app).start();
-    CronShare.of(app).start();
-    SocketHub.of(app)
-      ..allowedOrigins = _config.allowedOrigins
-      ..start();
 
     final ServeEvent event = ServeEvent()
       ..app = app
@@ -135,9 +129,6 @@ class PocketProvider extends dox.DoxProvider {
   Future<void> shutdown() async {
     final BaseApp? app = _app;
     if (app == null) return;
-    RealtimeHub.of(app).stop();
-    CronShare.of(app).stop();
-    SocketHub.of(app).stop();
     await app.onTerminate().trigger(
       TerminateEvent()..app = app,
       (TerminateEvent e) => e.app.clearBootstrap(),
