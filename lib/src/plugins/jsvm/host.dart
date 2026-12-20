@@ -12,7 +12,6 @@ import '../../core/record_model.dart';
 import '../../native/js_engine.dart';
 import '../../tools/cast.dart';
 import '../../tools/hook/hook.dart';
-import '../../tools/security/security.dart';
 import '../../tools/types/types.dart';
 import 'binds.dart' show recordSnapshot;
 import 'js.g.dart';
@@ -311,9 +310,10 @@ class ScriptHost {
       limitMs: limitMs,
       describe: _describe,
       onUnhandled: () => engine.call('__reportUnhandled'),
+      codec: _Codec(this),
     );
     engine.eval(preludeJs, '<pb>');
-    if (scriptApp) engine.call('__setApp', _json(app));
+    if (scriptApp) engine.call('__setApp', app);
   }
 
   final BaseApp app;
@@ -332,9 +332,6 @@ class ScriptHost {
   final void Function(String name, JsFunction handler, List<String> tags, String id, int priority)? onHook;
   final bool scriptApp;
   late final JsEngine engine;
-
-  // a key that data from outside can not have (bridge.js explains it)
-  final String _key = '\u0001${randomString(24)}';
 
   final Map<int, Object> _objects = <int, Object>{};
   final Map<Object, int> _ids = Map<Object, int>.identity();
@@ -385,24 +382,32 @@ class ScriptHost {
   final Map<int, Completer<Object?>> _results = <int, Completer<Object?>>{};
 
   /// Sets a global variable.
-  void set(String name, Object? value) => engine.call('__set', _json(<Object?>[name, value]));
+  void set(String name, Object? value) => engine.call('__set', <Object?>[name, value]);
 
   // ---- calls from scripts
 
-  static const int _opKey = 0, _opCall = 1, _opType = 2, _opFlush = 3, _opLog = 4, _opInfo = 5, _opHook = 6;
+  static const int _opCall = 1, _opType = 2, _opFlush = 3, _opLog = 4, _opInfo = 5, _opHook = 6;
 
   FutureOr<Object?> _answer(int op, Object? arg, Uint8List? bytes) {
+    try {
+      return _answerOp(op, arg);
+    } finally {
+      _pending = false;
+    }
+  }
+
+  FutureOr<Object?> _answerOp(int op, Object? arg) {
     switch (op) {
       case _opCall:
         final List<Object?> m = arg! as List<Object?>;
-        _runOps(m[3]! as List<Object?>, bytes);
+        _runOps(m[3]! as List<Object?>);
         final Object? target = m[0] == 0 ? null : _object(m[0]! as int);
-        final Args a = Args(this, _decode(m[2], bytes)! as List<Object?>);
+        final Args a = Args(this, _resolve(m[2])! as List<Object?>);
         _release();
         final FutureOr<Object?> r = _call(target, m[1]! as String, a, m[0]! as int);
         return r is Future<Object?> ? r.then(_reply) : _reply(r);
       case _opFlush:
-        _runOps(arg! as List<Object?>, bytes);
+        _runOps(arg! as List<Object?>);
         _release();
         return null;
       case _opType:
@@ -414,12 +419,10 @@ class ScriptHost {
       case _opInfo:
         return info[arg];
       case _opHook:
-        final List<Object?> m = _decode(arg, bytes)! as List<Object?>;
+        final List<Object?> m = _resolve(arg)! as List<Object?>;
         final Args a = Args(this, m);
         onHook?.call(a.str(0), a.of<JsFunction>(1), Args(this, a.items(2)).restStrings(0), a.str(3), a.integer(4));
         return null;
-      case _opKey:
-        return JsText(_key);
     }
     throw AppError('unknown operation $op');
   }
@@ -429,14 +432,14 @@ class ScriptHost {
   Object objectAt(int id) => _object(id);
 
   /// Runs the calls that did not wait for an answer: [target, method, args, id of the result].
-  void _runOps(List<Object?> ops, Uint8List? bytes) {
+  void _runOps(List<Object?> ops) {
     for (final Object? op in ops) {
       final List<Object?> m = op! as List<Object?>;
       final int target = m[0]! as int, result = m[3]! as int;
       final FutureOr<Object?> r = _call(
         target == 0 ? null : _object(target),
         m[1]! as String,
-        Args(this, _decode(m[2], bytes)! as List<Object?>),
+        Args(this, _resolve(m[2])! as List<Object?>),
         target,
       );
       if (r is Future<Object?>) throw AppError('${m[1]} can not wait');
@@ -492,123 +495,94 @@ class ScriptHost {
 
   // ---- values
 
-  Object? _decode(Object? v, Uint8List? bytes) {
-    if (v is List<Object?>) {
-      for (int i = 0; i < v.length; i++) {
-        final Object? x = v[i];
-        if (x is List<Object?> || x is Map<String, Object?>) v[i] = _decode(x, bytes);
-      }
-      return v;
-    }
-    if (v is! Map<String, Object?>) return v;
-    switch (v[_key]) {
-      case null:
+  /// The objects that a script made in the calls that wait are not known when the message is read.
+  bool _pending = false;
+
+  /// Gives the objects for the numbers that were not known when the message was read.
+  Object? _resolve(Object? v) {
+    return _pending ? _fill(v) : v;
+  }
+
+  /// [_resolve] for a value that nothing else reads after it.
+  Object? _take(Object? v) {
+    final Object? r = _resolve(v);
+    _pending = false;
+    return r;
+  }
+
+  Object? _fill(Object? v) {
+    switch (v) {
+      case _Pending(:final int id):
+        return _object(id);
+      case List<Object?>():
+        for (int i = 0; i < v.length; i++) {
+          final Object? x = v[i];
+          if (x is _Pending || x is List<Object?> || x is Map<String, Object?>) v[i] = _fill(x);
+        }
+      case Map<String, Object?>():
         for (final MapEntry<String, Object?> e in v.entries) {
           final Object? x = e.value;
-          // (an existing key can be set during the loop)
-          if (x is List<Object?> || x is Map<String, Object?>) v[e.key] = _decode(x, bytes);
+          if (x is _Pending || x is List<Object?> || x is Map<String, Object?>) v[e.key] = _fill(x);
         }
-        return v;
-      case 'r':
-        return _object(v['i']! as int);
-      case 'f':
-        return JsFunction(this, v['i']! as int);
-      case 'd':
-        return DateTimeValue.parse(v['v']);
-      case 't':
-        return DateTime.fromMillisecondsSinceEpoch((v['v']! as num).toInt(), isUtc: true);
-      case 'j':
-        return JsonRaw('${v['v']}');
-      case 'g':
-        return GeoPoint(lon: toDouble(v['lon']), lat: toDouble(v['lat']));
-      case 'b':
-        final int from = v['o']! as int;
-        return Uint8List.sublistView(bytes ?? Uint8List(0), from, from + (v['n']! as int));
-      case 'x':
-        final Object? value = _decode(v['v'], bytes);
-        return value is Exception ? value : JsException('${v['m']}', stack: '${v['s'] ?? ''}', value: value);
     }
     return v;
   }
 
-  bool _special = false;
-  late final Converter<Object?, List<int>> _encoder = JsonUtf8Encoder(null, _toEncodable);
-
-  Map<String, Object?> _marker(String kind, Map<String, Object?> m) {
-    _special = true;
-    return <String, Object?>{_key: kind, ...m};
-  }
-
-  Object? _toEncodable(Object? v) {
+  void _write(JsWriter w, Object v) {
     switch (v) {
       case DateTimeValue():
-        return _marker('d', <String, Object?>{'v': v.toString()});
+        w.special(12, v.toString());
       case JsonRaw():
-        return _marker('j', <String, Object?>{'v': v.raw});
+        w.special(13, v.raw);
       case GeoPoint():
-        return _marker('g', v.asMap());
+        w.geo(toDouble(v.asMap()['lon']), toDouble(v.asMap()['lat']));
       case DateTime():
-        return _marker('t', <String, Object?>{'v': v.millisecondsSinceEpoch});
+        w.time(v.millisecondsSinceEpoch);
       case Duration():
-        return v.inMicroseconds * 1000;
-      case double():
-        return _marker('n', <String, Object?>{'v': '$v'});
+        w.value(v.inMicroseconds * 1000);
       case BigInt():
-        return '$v';
-      case Map<Object?, Object?>():
-        return <String, Object?>{for (final MapEntry<Object?, Object?> e in v.entries) '${e.key}': e.value};
-      case Iterable<Object?>():
-        return v.toList();
+        w.str('$v');
       case Ref(:final Object object):
-        if (object is Uint8List) return _marker('b', <String, Object?>{'v': base64Encode(object)});
-        return _reference(object);
+        if (object is Uint8List) {
+          w.bytes(object);
+        } else {
+          _reference(w, object);
+        }
       case JsFunction():
-        return null;
+        w.value(null);
       case Object():
-        return _reference(v);
+        _reference(w, v);
     }
-    return null;
   }
 
-  Map<String, Object?> _reference(Object o) {
+  void _reference(JsWriter w, Object o) {
     final int id = _ids[o] ??= () {
       _objects[++_lastId] = o;
       return _lastId;
     }();
-    if (o is Function) return _marker('f', <String, Object?>{'i': id});
+    if (o is Function) return w.function(id);
     // a record comes with its plain values, so that reading them needs no call
-    if (o is Record) return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name, 's': recordSnapshot(o)});
+    if (o is Record) {
+      w.reference(id, typeOf(o).name, 1);
+      return w.value(recordSnapshot(o));
+    }
     // an event comes with its properties: a handler reads them, mostly e.record
     if (o is Event) {
       final HostType<Object> t = typeOf(o);
-      return _marker('r', <String, Object?>{'i': id, 't': t.name, 'p': t.call(this, o, '.', Args.none(this))});
+      w.reference(id, t.name, 2);
+      return w.value(t.call(this, o, '.', Args.none(this)));
     }
-    return _marker('r', <String, Object?>{'i': id, 't': typeOf(o).name});
-  }
-
-  JsJson _json(Object? v) {
-    _special = false;
-    final List<int> b = _encoder.convert(v);
-    if (!_special) return JsJson(b);
-    // ["key", value]: the reader knows that it has to look for markers
-    return JsJson(
-      (BytesBuilder(copy: false)
-            ..add(utf8.encode('[${jsonEncode(_key)},'))
-            ..add(b)
-            ..addByte(0x5D))
-          .takeBytes(),
-    );
+    w.reference(id, typeOf(o).name, 0);
   }
 
   Object? _reply(Object? v) {
     _release();
     return switch (v) {
-      null || Uint8List() => v,
-      String() => JsText(v),
+      null || Uint8List() || String() => v,
       // the JSON of an object, with no references in it
       Plain(:final Object? value) => JsJson(utf8.encode(encodeJson(value))),
-      FieldsList() => _json(Ref(v)),
-      _ => _json(v),
+      FieldsList() => Ref(v),
+      _ => v,
     };
   }
 
@@ -644,21 +618,14 @@ class ScriptHost {
       message = errorMessage(e);
     }
     final bool known = e is Exception && e is! JsException && e is! JsHostError;
-    _special = false;
-    return JsJson(
-      _encoder.convert(<String, Object?>{
-        'message': message,
-        't': ?thrown,
-        if (known) 'v': _reference(e),
-      }),
-    );
+    return <String, Object?>{'message': message, 't': ?thrown, if (known) 'v': e};
   }
 
   /// The error of Dart that a script let through, else the one of the script with its file and line.
   Object _restore(JsException e) {
     final Object? info = e.value;
     if (info is! Map<String, Object?>) return e;
-    final Object? value = _decode(info['v'], null);
+    final Object? value = _take(info['v']);
     final int? id = info['t'] as int?;
     final Object result;
     if (value is Exception || value is Error) {
@@ -679,28 +646,22 @@ class ScriptHost {
   FutureOr<Object?> _invoke(int fn, bool handler, BaseApp? app, List<Object?> args) {
     if (_closed) throw const AppError('the script is not loaded any more');
     _release();
-    final JsJson a = _json(<Object?>[fn, handler, app, ...args]);
     final FutureOr<Object?> r;
     try {
-      r = engine.call('__invoke', a);
+      r = engine.call('__invoke', <Object?>[fn, handler, app, ...args]);
     } on JsException catch (e) {
       throw _restore(e);
     }
-    if (r is! Future<Object?>) return _result(r);
+    if (r is! Future<Object?>) return _take(r);
     _running++;
     return r
-        .then(_result, onError: (Object e, StackTrace st) {
+        .then(_take, onError: (Object e, StackTrace st) {
           Error.throwWithStackTrace(e is JsException ? _restore(e) : e, st);
         })
         .whenComplete(() {
           _running--;
           if (_retired) _closeIfIdle();
         });
-  }
-
-  Object? _result(Object? r) {
-    if (r is! String) return r;
-    return r.startsWith('!') ? _decode(jsonDecode(r.substring(1)), null) : jsonDecode(r);
   }
 
   void drop(JsFunction f) {
@@ -791,6 +752,50 @@ class ScriptHost {
     _ids.clear();
     _thrown = Expando<int>();
   }
+}
+
+/// A reference to an object that a script made in a call that waits.
+class _Pending {
+  _Pending(this.id);
+
+  final int id;
+}
+
+class _Codec implements JsCodec {
+  _Codec(this._host);
+
+  final ScriptHost _host;
+
+  @override
+  Object? object(int id) {
+    final Object? o = _host._objects[id];
+    if (o != null) return o;
+    _host._pending = true;
+    return _Pending(id);
+  }
+
+  @override
+  Object? function(int id) => JsFunction(_host, id);
+
+  @override
+  Object? date(String text) => DateTimeValue.parse(text);
+
+  @override
+  Object? jsonRaw(String text) => JsonRaw(text);
+
+  @override
+  Object? geo(double lon, double lat) => GeoPoint(lon: lon, lat: lat);
+
+  @override
+  Object? time(int milliseconds) => DateTime.fromMillisecondsSinceEpoch(milliseconds, isUtc: true);
+
+  @override
+  Object? error(String message, String stack, Object? value) {
+    return value is Exception ? value : JsException(message, stack: stack, value: value);
+  }
+
+  @override
+  void write(JsWriter w, Object v) => _host._write(w, v);
 }
 
 /// The text of an error for people: no `Exception: ` before it.

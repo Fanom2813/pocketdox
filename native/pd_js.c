@@ -37,14 +37,22 @@
 // PD_SCRIPT is PD_EVAL with top level await, and can be an ES module. PD_JOBS runs the waiting promise reactions.
 enum { PD_EVAL = 0, PD_CALL = 1, PD_SCRIPT = 2, PD_JOBS = 3 };
 enum { PD_DONE = 0, PD_FAILED = 1, PD_HOST = 2, PD_PARKED = 3 };
-enum { PD_REPLY_JSON = 0, PD_REPLY_ERROR = 1, PD_REPLY_STRING = 2, PD_REPLY_BYTES = 3, PD_REPLY_ABORT = 4 };
+// PD_REPLY_VALUE is a value in the binary format, PD_REPLY_JSON the text of a JSON value.
+enum { PD_REPLY_VALUE = 0, PD_REPLY_ERROR = 1, PD_REPLY_STRING = 2, PD_REPLY_BYTES = 3, PD_REPLY_ABORT = 4, PD_REPLY_JSON = 5 };
 
-enum { PD_DATA_JSON = 0, PD_DATA_STRING = 1 };
+// What a task gives to Dart: a value in the binary format, or (an error only) JSON text.
+enum { PD_DATA_BIN = 0, PD_DATA_JSON = 1 };
 
 // Added to the op of a host call that has to be answered at once (see pd_module_load).
 #define PD_NO_WAIT (1 << 17)
 
 typedef struct PdTask PdTask;
+
+// A growing buffer.
+typedef struct {
+  uint8_t *p;
+  size_t len, cap;
+} PdBuf;
 
 // A live reference, in a hash table by its number.
 typedef struct PdRef {
@@ -71,6 +79,15 @@ typedef struct {
   size_t released_count, released_size;
   JSValue *unhandled; // rejected promises that nobody handles
   size_t unhandled_count, unhandled_size;
+  PdBuf out; // what the running task gives to Dart. Dart reads it before anything else runs.
+  PdBuf ops; // the calls that wait, as the items of a list
+  uint32_t ops_count;
+  int wire; // the encoder is running
+  JSClassID marker_class;
+  JSAtom a_toJSON, a_state, a_tick, a_props, a_snap, a_snapTick, a_group, a_o, a_i, a_v, a_lon, a_lat, a_m, a_s;
+  JSValue b_bytes, b_proto, b_wrap, b_fn, b_group, b_decoders; // see __bind
+  struct { char *name; size_t n; JSValue proto; } *types;
+  size_t type_count, type_cap;
 } PdJs;
 
 // The first fields are read directly by Dart (see lib/src/native/js_engine.dart).
@@ -81,16 +98,15 @@ struct PdTask {
   int64_t len;
   const uint8_t *bytes; // optional binary argument
   int64_t bytes_len;
-  int32_t data_kind; // data is a string, not JSON
+  int32_t data_kind; // PD_DATA_BIN or PD_DATA_JSON
   // private
   int kind;
   char *a, *b;
   size_t alen, blen;
-  char *own; // owned copy behind data
   const uint8_t *reply;
   size_t reply_len;
   int reply_kind;
-  bool aborted;
+  bool aborted, borrowed; // borrowed: b is memory of Dart
   int64_t spent_ms;
   struct JSStackFrame *frame;
   JSValue scope;
@@ -215,16 +231,10 @@ static void pd_ref_finalizer(JSRuntime *rt, JSValueConst v) {
   free(r);
 }
 
-// __ref(id) gives the object of a reference if there is one, __ref(id, proto) makes it.
-static JSValue pd_ref(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
-  PdJs *p = JS_GetContextOpaque(ctx);
-  int64_t id;
-  (void)self;
-  if (JS_ToInt64(ctx, &id, argv[0])) return JS_EXCEPTION;
+static JSValue pd_ref_obj(JSContext *ctx, PdJs *p, int64_t id, JSValueConst proto) {
   PdRef *r = *pd_ref_slot(p, id);
   if (r) return JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, r->obj));
-  if (argc < 2) return JS_UNDEFINED;
-  JSValue o = JS_NewObjectProtoClass(ctx, argv[1], p->ref_class);
+  JSValue o = JS_NewObjectProtoClass(ctx, proto, p->ref_class);
   if (JS_IsException(o)) return o;
   if (p->ref_count >= p->ref_size) pd_ref_grow(p);
   r = malloc(sizeof(PdRef));
@@ -233,6 +243,19 @@ static JSValue pd_ref(JSContext *ctx, JSValueConst self, int argc, JSValueConst 
   p->ref_count++;
   JS_SetOpaque(o, r);
   return o;
+}
+
+// __ref(id) gives the object of a reference if there is one, __ref(id, proto) makes it.
+static JSValue pd_ref(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  int64_t id;
+  (void)self;
+  if (JS_ToInt64(ctx, &id, argv[0])) return JS_EXCEPTION;
+  if (argc < 2) {
+    PdRef *r = *pd_ref_slot(p, id);
+    return r ? JS_DupValue(ctx, JS_MKPTR(JS_TAG_OBJECT, r->obj)) : JS_UNDEFINED;
+  }
+  return pd_ref_obj(ctx, p, id, argv[1]);
 }
 
 // __refId(v) gives the number of a reference, else undefined.
@@ -415,37 +438,529 @@ static void pd_yield(PdTask *t) {
   update_stack_limit(p->rt);
 }
 
-static void pd_set_result(PdTask *t, const char *s, size_t n) {
-  free(t->own);
-  t->own = malloc(n + 1);
-  memcpy(t->own, s, n);
-  t->own[n] = 0;
-  t->data = (const uint8_t *)t->own;
-  t->len = (int64_t)n;
+// ---- the binary value format (see lib/src/native/js_engine.dart, which has the same tags)
+//
+// Little endian. A value is a tag and its payload:
+//   0 null, 1 false, 2 true, 3 int64, 4 float64, 5 string (u32 length, UTF-8), 6 list (u32 count, values),
+//   7 map (u32 count, then u32 key length, key, value), 8 bytes (u32 length, bytes),
+//   9 reference (int64 id, u32 type length, type, u8 flags, [snapshot value if flags & 1], [properties value if flags & 2]),
+//   10 function of a script (int64 id), 12 date (string payload), 13 raw JSON (string payload),
+//   14 geo point (float64 lon, lat), 15 time (int64 milliseconds), 16 error (string message, string stack, value),
+//   17 Dart object that a script holds (int64 id).
+// Dart objects have more tags than scripts can send, and the other way round.
+enum {
+  PD_T_NULL = 0, PD_T_FALSE, PD_T_TRUE, PD_T_INT, PD_T_F64, PD_T_STR, PD_T_LIST, PD_T_MAP, PD_T_BYTES, PD_T_REF,
+  PD_T_FUNC, PD_T_11, PD_T_DATE, PD_T_JSONRAW, PD_T_GEO, PD_T_TIME, PD_T_ERROR, PD_T_OBJ
+};
+
+static void pd_reserve(PdBuf *b, size_t n) {
+  if (b->len + n <= b->cap) return;
+  size_t c = b->cap ? b->cap * 2 : 4096;
+  while (c < b->len + n) c *= 2;
+  b->p = realloc(b->p, c);
+  b->cap = c;
+}
+static void pd_u8(PdBuf *b, uint8_t v) { pd_reserve(b, 1); b->p[b->len++] = v; }
+static void pd_u32(PdBuf *b, uint32_t v) { pd_reserve(b, 4); memcpy(b->p + b->len, &v, 4); b->len += 4; }
+static void pd_i64(PdBuf *b, int64_t v) { pd_reserve(b, 8); memcpy(b->p + b->len, &v, 8); b->len += 8; }
+static void pd_f64(PdBuf *b, double v) { pd_reserve(b, 8); memcpy(b->p + b->len, &v, 8); b->len += 8; }
+static void pd_raw(PdBuf *b, const void *s, size_t n) { pd_reserve(b, n); memcpy(b->p + b->len, s, n); b->len += n; }
+
+// ---- JavaScript -> binary. Like JSON.stringify: toJSON methods, no undefined in maps, null in lists.
+
+static int pd_enc(JSContext *ctx, PdJs *p, PdBuf *b, JSValueConst v, int depth, bool raw);
+
+// A string, with its length.
+static int pd_enc_text(JSContext *ctx, PdBuf *b, JSValueConst v) {
+  size_t n;
+  const char *s = JS_ToCStringLen(ctx, &n, v);
+  if (!s) return -1;
+  pd_u32(b, (uint32_t)n);
+  pd_raw(b, s, n);
+  JS_FreeCString(ctx, s);
+  return 0;
 }
 
-// {"message": ..., "stack": ..., "value": <the thrown value when it is a plain object>}
+static int pd_get_i64(JSContext *ctx, JSValueConst o, JSAtom a, int64_t *out) {
+  JSValue v = JS_GetProperty(ctx, o, a);
+  int r = JS_IsException(v) ? -1 : JS_ToInt64(ctx, out, v);
+  JS_FreeValue(ctx, v);
+  return r;
+}
+
+static int pd_enc_marker(JSContext *ctx, PdJs *p, PdBuf *b, JSValueConst v, int depth) {
+  int kind = (int)(intptr_t)JS_GetOpaque(v, p->marker_class);
+  JSValue o = JS_GetProperty(ctx, v, p->a_o);
+  int rc = 0;
+  int64_t n;
+  JSValue x;
+  switch (kind) {
+    case 'r':
+    case 'f':
+      rc = pd_get_i64(ctx, o, p->a_i, &n);
+      if (rc == 0) { pd_u8(b, kind == 'r' ? PD_T_OBJ : PD_T_FUNC); pd_i64(b, n); }
+      break;
+    case 'j':
+    case 'd':
+      x = JS_GetProperty(ctx, o, p->a_v);
+      pd_u8(b, kind == 'j' ? PD_T_JSONRAW : PD_T_DATE);
+      rc = pd_enc_text(ctx, b, x);
+      JS_FreeValue(ctx, x);
+      break;
+    case 't':
+      rc = pd_get_i64(ctx, o, p->a_v, &n);
+      if (rc == 0) { pd_u8(b, PD_T_TIME); pd_i64(b, n); }
+      break;
+    case 'g': {
+      double lon = 0, lat = 0;
+      x = JS_GetProperty(ctx, o, p->a_lon);
+      rc = JS_ToFloat64(ctx, &lon, x);
+      JS_FreeValue(ctx, x);
+      x = JS_GetProperty(ctx, o, p->a_lat);
+      if (rc == 0) rc = JS_ToFloat64(ctx, &lat, x);
+      JS_FreeValue(ctx, x);
+      if (rc == 0) { pd_u8(b, PD_T_GEO); pd_f64(b, lon); pd_f64(b, lat); }
+      break;
+    }
+    case 'x':
+      pd_u8(b, PD_T_ERROR);
+      x = JS_GetProperty(ctx, o, p->a_m);
+      rc = pd_enc_text(ctx, b, x);
+      JS_FreeValue(ctx, x);
+      if (rc == 0) {
+        x = JS_GetProperty(ctx, o, p->a_s);
+        rc = pd_enc_text(ctx, b, x);
+        JS_FreeValue(ctx, x);
+      }
+      if (rc == 0) {
+        x = JS_GetProperty(ctx, o, p->a_v);
+        int r2 = pd_enc(ctx, p, b, x, depth + 1, false);
+        if (r2 == 1) pd_u8(b, PD_T_NULL);
+        rc = r2 < 0 ? -1 : 0;
+        JS_FreeValue(ctx, x);
+      }
+      break;
+    default:
+      pd_u8(b, PD_T_NULL);
+  }
+  JS_FreeValue(ctx, o);
+  return rc;
+}
+
+// 0: written, 1: nothing to write (undefined), -1: exception. raw: the toJSON of v has been called already.
+static int pd_enc(JSContext *ctx, PdJs *p, PdBuf *b, JSValueConst v, int depth, bool raw) {
+  int tag = JS_VALUE_GET_TAG(v);
+  if (tag == JS_TAG_INT) { pd_u8(b, PD_T_INT); pd_i64(b, JS_VALUE_GET_INT(v)); return 0; }
+  if (tag == JS_TAG_FLOAT64) {
+    double d = JS_VALUE_GET_FLOAT64(v);
+    if (d != d || d - d != 0) pd_u8(b, PD_T_NULL);
+    else if (d == (double)(int64_t)d && d > -9.2e18 && d < 9.2e18) { pd_u8(b, PD_T_INT); pd_i64(b, (int64_t)d); }
+    else { pd_u8(b, PD_T_F64); pd_f64(b, d); }
+    return 0;
+  }
+  if (JS_IsString(v)) { pd_u8(b, PD_T_STR); return pd_enc_text(ctx, b, v); }
+  if (JS_IsNull(v)) { pd_u8(b, PD_T_NULL); return 0; }
+  if (JS_IsBool(v)) { pd_u8(b, JS_VALUE_GET_BOOL(v) ? PD_T_TRUE : PD_T_FALSE); return 0; }
+  if (JS_IsBigInt(v)) {
+    int64_t n;
+    if (JS_ToBigInt64(ctx, &n, v)) return -1;
+    pd_u8(b, PD_T_INT);
+    pd_i64(b, n);
+    return 0;
+  }
+  if (!JS_IsObject(v)) return 1;
+  if (depth > 100) {
+    JS_ThrowTypeError(ctx, "Converting circular structure to JSON");
+    return -1;
+  }
+  PdRef *ref = JS_GetOpaque(v, p->ref_class);
+  if (ref) { pd_u8(b, PD_T_OBJ); pd_i64(b, ref->id); return 0; }
+  if (JS_GetClassID(v) == p->marker_class) return pd_enc_marker(ctx, p, b, v, depth);
+  if (!raw) {
+    JSValue f = JS_GetProperty(ctx, v, p->a_toJSON);
+    if (JS_IsException(f)) return -1;
+    if (JS_IsFunction(ctx, f)) {
+      JSValue r = JS_Call(ctx, f, v, 0, NULL);
+      JS_FreeValue(ctx, f);
+      if (JS_IsException(r)) return -1;
+      int rc = pd_enc(ctx, p, b, r, depth + 1, true);
+      JS_FreeValue(ctx, r);
+      return rc;
+    }
+    JS_FreeValue(ctx, f);
+    if (JS_IsFunction(ctx, v)) return 1;
+  }
+  if (JS_GetTypedArrayType(v) == JS_TYPED_ARRAY_UINT8) {
+    size_t n;
+    uint8_t *s = JS_GetUint8Array(ctx, &n, v);
+    if (!s) return -1;
+    pd_u8(b, PD_T_BYTES);
+    pd_u32(b, (uint32_t)n);
+    pd_raw(b, s, n);
+    return 0;
+  }
+  bool array = JS_IsArray(v);
+  if (!array && JS_IsProxy(v)) {
+    JSValue t = JS_DupValue(ctx, v);
+    while (JS_IsProxy(t)) {
+      JSValue n = JS_GetProxyTarget(ctx, t);
+      JS_FreeValue(ctx, t);
+      t = n;
+    }
+    array = JS_IsArray(t);
+    JS_FreeValue(ctx, t);
+  }
+  if (array) {
+    int64_t n;
+    if (JS_GetLength(ctx, v, &n)) return -1;
+    pd_u8(b, PD_T_LIST);
+    pd_u32(b, (uint32_t)n);
+    for (int64_t i = 0; i < n; i++) {
+      JSValue x = JS_GetPropertyUint32(ctx, v, (uint32_t)i);
+      if (JS_IsException(x)) return -1;
+      int rc = pd_enc(ctx, p, b, x, depth + 1, false);
+      JS_FreeValue(ctx, x);
+      if (rc < 0) return -1;
+      if (rc == 1) pd_u8(b, PD_T_NULL);
+    }
+    return 0;
+  }
+  JSPropertyEnum *tab;
+  uint32_t n;
+  if (JS_GetOwnPropertyNames(ctx, &tab, &n, v, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY)) return -1;
+  pd_u8(b, PD_T_MAP);
+  size_t at = b->len;
+  pd_u32(b, 0);
+  uint32_t count = 0;
+  int result = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    JSValue x = JS_GetProperty(ctx, v, tab[i].atom);
+    if (JS_IsException(x)) { result = -1; break; }
+    size_t mark = b->len, kn;
+    const char *k = JS_AtomToCStringLen(ctx, &kn, tab[i].atom);
+    if (!k) { JS_FreeValue(ctx, x); result = -1; break; }
+    pd_u32(b, (uint32_t)kn);
+    pd_raw(b, k, kn);
+    JS_FreeCString(ctx, k);
+    int rc = pd_enc(ctx, p, b, x, depth + 1, false);
+    JS_FreeValue(ctx, x);
+    if (rc < 0) { result = -1; break; }
+    if (rc == 1) b->len = mark; else count++;
+  }
+  JS_FreePropertyEnum(ctx, tab, n);
+  if (result == 0) memcpy(b->p + at, &count, 4);
+  return result;
+}
+
+static int pd_enc_top(JSContext *ctx, PdJs *p, PdBuf *b, JSValueConst v) {
+  p->wire++;
+  int rc = pd_enc(ctx, p, b, v, 0, false);
+  p->wire--;
+  return rc;
+}
+
+// ---- binary -> JavaScript
+
+typedef struct {
+  const uint8_t *p;
+  size_t len, pos;
+  uint8_t *own; // a copy of the message, see pd_own
+  bool record; // the last reference was a record
+} PdRd;
+
+// The message is in memory of Dart that is valid until Dart answers again. Everything that can run other
+// scripts (they can wait, and Dart answers them) has to keep a copy first.
+static void pd_own(PdRd *r) {
+  if (r->own) return;
+  r->own = malloc(r->len + 1);
+  memcpy(r->own, r->p, r->len);
+  r->own[r->len] = 0;
+  r->p = r->own;
+}
+
+static JSValue pd_bad(JSContext *ctx) { return JS_ThrowInternalError(ctx, "bad message of the host"); }
+
+static bool pd_rd_u32(PdRd *r, uint32_t *v) {
+  if (r->pos + 4 > r->len) return false;
+  memcpy(v, r->p + r->pos, 4);
+  r->pos += 4;
+  return true;
+}
+static bool pd_rd_i64(PdRd *r, int64_t *v) {
+  if (r->pos + 8 > r->len) return false;
+  memcpy(v, r->p + r->pos, 8);
+  r->pos += 8;
+  return true;
+}
+
+static JSValue pd_dec(JSContext *ctx, PdJs *p, PdRd *r, int depth);
+
+// A text of the message: u32 length and the bytes.
+static bool pd_rd_text(PdRd *r, const char **s, uint32_t *n) {
+  if (!pd_rd_u32(r, n) || r->pos + *n > r->len) return false;
+  *s = (const char *)r->p + r->pos;
+  r->pos += *n;
+  return true;
+}
+
+static JSValue pd_call_bound(JSContext *ctx, PdRd *r, JSValueConst f, int argc, JSValueConst *argv) {
+  pd_own(r);
+  return JS_Call(ctx, f, JS_UNDEFINED, argc, argv);
+}
+
+// The prototype of the references of a type. The first time a script has to ask Dart for it.
+static JSValue pd_type_proto(JSContext *ctx, PdJs *p, PdRd *r, const char *name, uint32_t n) {
+  for (size_t i = 0; i < p->type_count; i++) {
+    if (p->types[i].n == n && memcmp(p->types[i].name, name, n) == 0) return p->types[i].proto;
+  }
+  char *copy = malloc(n + 1);
+  memcpy(copy, name, n);
+  copy[n] = 0;
+  JSValue nm = JS_NewStringLen(ctx, copy, n);
+  JSValue pr = pd_call_bound(ctx, r, p->b_proto, 1, (JSValueConst *)&nm);
+  JS_FreeValue(ctx, nm);
+  if (JS_IsException(pr)) {
+    free(copy);
+    return pr;
+  }
+  if (p->type_count == p->type_cap) {
+    p->type_cap = p->type_cap ? p->type_cap * 2 : 32;
+    p->types = realloc(p->types, p->type_cap * sizeof(*p->types));
+  }
+  p->types[p->type_count].name = copy;
+  p->types[p->type_count].n = n;
+  p->types[p->type_count++].proto = pr;
+  return pr;
+}
+
+// The state of a reference for the script (see state() in bridge.js).
+static JSValue pd_state(JSContext *ctx, PdJs *p, JSValueConst o) {
+  JSValue st = JS_GetProperty(ctx, o, p->a_state);
+  if (JS_IsObject(st)) return st;
+  JS_FreeValue(ctx, st);
+  st = JS_NewObject(ctx);
+  JS_SetProperty(ctx, st, p->a_tick, JS_NewInt32(ctx, -1));
+  JS_SetProperty(ctx, st, p->a_props, JS_NULL);
+  JS_SetProperty(ctx, st, p->a_snap, JS_NULL);
+  JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt32(ctx, -1));
+  JS_SetProperty(ctx, st, p->a_group, JS_NULL);
+  JS_DefinePropertyValue(ctx, o, p->a_state, JS_DupValue(ctx, st), JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+  return st;
+}
+
+static JSValue pd_dec_ref(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
+  int64_t id;
+  const char *name;
+  uint32_t n;
+  if (!pd_rd_i64(r, &id) || !pd_rd_text(r, &name, &n) || r->pos >= r->len) return pd_bad(ctx);
+  uint8_t flags = r->p[r->pos++];
+  bool wrapped = (n == 10 && !memcmp(name, "FieldsList", 10)) || (n == 13 && !memcmp(name, "RequestHeader", 13)) ||
+    (n == 14 && !memcmp(name, "ResponseHeader", 14));
+  JSValue o;
+  bool record = n == 6 && !memcmp(name, "Record", 6);
+  if (wrapped) {
+    JSValue a[2] = {JS_NewInt64(ctx, id), JS_NewStringLen(ctx, name, n)};
+    o = pd_call_bound(ctx, r, p->b_wrap, 2, (JSValueConst *)a);
+    JS_FreeValue(ctx, a[1]);
+  } else {
+    JSValue proto = pd_type_proto(ctx, p, r, name, n);
+    if (JS_IsException(proto)) return proto;
+    o = pd_ref_obj(ctx, p, id, proto);
+  }
+  if (JS_IsException(o)) return o;
+  if (flags) {
+    JSValue st = pd_state(ctx, p, o);
+    if (flags & 1) {
+      JSValue s = pd_dec(ctx, p, r, depth + 1);
+      if (JS_IsException(s)) { JS_FreeValue(ctx, st); JS_FreeValue(ctx, o); return s; }
+      JS_SetProperty(ctx, st, p->a_snap, s);
+      JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt64(ctx, p->epoch));
+    }
+    if (flags & 2) {
+      JSValue s = pd_dec(ctx, p, r, depth + 1);
+      if (JS_IsException(s)) { JS_FreeValue(ctx, st); JS_FreeValue(ctx, o); return s; }
+      JS_SetProperty(ctx, st, p->a_props, s);
+      JS_SetProperty(ctx, st, p->a_tick, JS_NewInt64(ctx, p->epoch));
+    }
+    JS_FreeValue(ctx, st);
+  }
+  r->record = record;
+  return o;
+}
+
+// A special kind: a function of the script makes the object of {key: value}.
+static JSValue pd_dec_kind(JSContext *ctx, PdJs *p, PdRd *r, const char *kind, JSValue arg) {
+  if (JS_IsException(arg)) return arg;
+  JSValue f = JS_GetPropertyStr(ctx, p->b_decoders, kind);
+  JSValue v = JS_IsFunction(ctx, f) ? pd_call_bound(ctx, r, f, 1, (JSValueConst *)&arg) : JS_UNDEFINED;
+  JS_FreeValue(ctx, f);
+  JS_FreeValue(ctx, arg);
+  return v;
+}
+
+static JSValue pd_obj1(JSContext *ctx, const char *key, JSValue v) {
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, key, v);
+  return o;
+}
+
+static JSValue pd_dec(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
+  if (r->pos >= r->len || depth > 200) return pd_bad(ctx);
+  uint8_t tag = r->p[r->pos++];
+  int64_t i;
+  uint32_t n;
+  const char *s;
+  switch (tag) {
+    case PD_T_NULL: return JS_NULL;
+    case PD_T_FALSE: return JS_FALSE;
+    case PD_T_TRUE: return JS_TRUE;
+    case PD_T_INT:
+      if (!pd_rd_i64(r, &i)) return pd_bad(ctx);
+      return JS_NewInt64(ctx, i);
+    case PD_T_F64: {
+      double d;
+      if (r->pos + 8 > r->len) return pd_bad(ctx);
+      memcpy(&d, r->p + r->pos, 8);
+      r->pos += 8;
+      return JS_NewFloat64(ctx, d);
+    }
+    case PD_T_STR:
+      if (!pd_rd_text(r, &s, &n)) return pd_bad(ctx);
+      return JS_NewStringLen(ctx, s, n);
+    case PD_T_LIST: {
+      if (!pd_rd_u32(r, &n)) return pd_bad(ctx);
+      JSValue a = JS_NewArray(ctx);
+      uint32_t records = 0;
+      for (uint32_t k = 0; k < n; k++) {
+        bool ref = r->pos < r->len && r->p[r->pos] == PD_T_REF;
+        JSValue x = pd_dec(ctx, p, r, depth + 1);
+        if (JS_IsException(x)) { JS_FreeValue(ctx, a); return x; }
+        if (ref && r->record) records++;
+        JS_SetPropertyUint32(ctx, a, k, x);
+      }
+      // the records of a list are read together, see snapshot() in api.js
+      if (records > 1 && !JS_IsUndefined(p->b_group)) {
+        pd_own(r);
+        JSValue g = JS_Call(ctx, p->b_group, JS_UNDEFINED, 1, (JSValueConst *)&a);
+        if (JS_IsException(g)) { JS_FreeValue(ctx, a); return g; }
+        JS_FreeValue(ctx, g);
+      }
+      r->record = false;
+      return a;
+    }
+    case PD_T_MAP: {
+      if (!pd_rd_u32(r, &n)) return pd_bad(ctx);
+      JSValue o = JS_NewObject(ctx);
+      for (uint32_t k = 0; k < n; k++) {
+        uint32_t kn;
+        const char *key;
+        if (!pd_rd_text(r, &key, &kn)) { JS_FreeValue(ctx, o); return pd_bad(ctx); }
+        JSAtom a = JS_NewAtomLen(ctx, key, kn);
+        JSValue x = pd_dec(ctx, p, r, depth + 1);
+        if (JS_IsException(x)) { JS_FreeAtom(ctx, a); JS_FreeValue(ctx, o); return x; }
+        JS_DefinePropertyValue(ctx, o, a, x, JS_PROP_C_W_E);
+        JS_FreeAtom(ctx, a);
+      }
+      r->record = false;
+      return o;
+    }
+    case PD_T_BYTES: {
+      if (!pd_rd_text(r, &s, &n)) return pd_bad(ctx);
+      JSValue u = JS_NewUint8ArrayCopy(ctx, (const uint8_t *)s, n);
+      if (JS_IsException(u) || JS_IsUndefined(p->b_bytes)) return u;
+      JSValue v = JS_Call(ctx, p->b_bytes, JS_UNDEFINED, 1, (JSValueConst *)&u);
+      JS_FreeValue(ctx, u);
+      return v;
+    }
+    case PD_T_REF: return pd_dec_ref(ctx, p, r, depth);
+    case PD_T_FUNC: {
+      if (!pd_rd_i64(r, &i)) return pd_bad(ctx);
+      JSValue a = JS_NewInt64(ctx, i), v = pd_call_bound(ctx, r, p->b_fn, 1, (JSValueConst *)&a);
+      return v;
+    }
+    case PD_T_DATE:
+    case PD_T_JSONRAW:
+      if (!pd_rd_text(r, &s, &n)) return pd_bad(ctx);
+      return pd_dec_kind(ctx, p, r, tag == PD_T_DATE ? "d" : "j", pd_obj1(ctx, "v", JS_NewStringLen(ctx, s, n)));
+    case PD_T_GEO: {
+      double g[2];
+      if (r->pos + 16 > r->len) return pd_bad(ctx);
+      memcpy(g, r->p + r->pos, 16);
+      r->pos += 16;
+      JSValue o = JS_NewObject(ctx);
+      JS_SetPropertyStr(ctx, o, "lon", JS_NewFloat64(ctx, g[0]));
+      JS_SetPropertyStr(ctx, o, "lat", JS_NewFloat64(ctx, g[1]));
+      return pd_dec_kind(ctx, p, r, "g", o);
+    }
+    case PD_T_TIME:
+      if (!pd_rd_i64(r, &i)) return pd_bad(ctx);
+      return pd_dec_kind(ctx, p, r, "t", pd_obj1(ctx, "v", JS_NewInt64(ctx, i)));
+  }
+  return pd_bad(ctx);
+}
+
+// A whole message.
+static JSValue pd_decode(JSContext *ctx, PdJs *p, const uint8_t *data, size_t len) {
+  PdRd r = {data, len, 0, NULL, false};
+  JSValue v = pd_dec(ctx, p, &r, 0);
+  free(r.own);
+  return v;
+}
+
+// ---- messages to Dart
+
+// Takes the place of the message of a task: the text is kept in the buffer of the engine until Dart has read it.
+static void pd_message_simple_error(PdTask *t, const char *msg) {
+  PdBuf *b = &t->js->out;
+  b->len = 0;
+  pd_u8(b, PD_T_MAP);
+  pd_u32(b, 1);
+  pd_u32(b, 7);
+  pd_raw(b, "message", 7);
+  pd_u8(b, PD_T_STR);
+  pd_u32(b, (uint32_t)strlen(msg));
+  pd_raw(b, msg, strlen(msg));
+  t->data_kind = PD_DATA_BIN;
+  t->data = b->p;
+  t->len = (int64_t)b->len;
+}
+
+// {message, stack, value} of what a script threw. A string (JSON text) is fine too.
 static void pd_set_error(PdTask *t) {
   JSContext *ctx = t->ctx;
+  PdJs *p = t->js;
   JSValue e = JS_GetException(ctx);
   JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, "__error");
   JSValue r = JS_UNDEFINED;
   if (JS_IsFunction(ctx, f)) r = JS_Call(ctx, f, JS_UNDEFINED, 1, (JSValueConst *)&e);
-  size_t n = 0;
-  const char *s = JS_IsString(r) ? JS_ToCStringLen(ctx, &n, r) : NULL;
-  if (s) {
-    pd_set_result(t, s, n);
-    JS_FreeCString(ctx, s);
-  } else {
-    JS_FreeValue(ctx, JS_GetException(ctx));
-    JSValue m = JS_ToString(ctx, e), j = JS_IsException(m) ? JS_UNDEFINED : JS_JSONStringify(ctx, m, JS_UNDEFINED, JS_UNDEFINED);
-    const char *q = JS_IsString(j) ? JS_ToCStringLen(ctx, &n, j) : NULL;
-    char *out = malloc(n + 32);
-    int k = snprintf(out, n + 32, "{\"message\":%s}", q ? q : "\"script error\"");
-    pd_set_result(t, out, (size_t)k);
-    free(out);
+  bool done = false;
+  if (JS_IsString(r)) {
+    size_t n = 0;
+    const char *s = JS_ToCStringLen(ctx, &n, r);
+    if (s) {
+      p->out.len = 0;
+      pd_raw(&p->out, s, n);
+      t->data_kind = PD_DATA_JSON;
+      t->data = p->out.p;
+      t->len = (int64_t)n;
+      JS_FreeCString(ctx, s);
+      done = true;
+    }
+  } else if (JS_IsObject(r)) {
+    p->out.len = 0;
+    if (pd_enc_top(ctx, p, &p->out, r) == 0) {
+      t->data_kind = PD_DATA_BIN;
+      t->data = p->out.p;
+      t->len = (int64_t)p->out.len;
+      done = true;
+    }
+  }
+  JS_FreeValue(ctx, JS_GetException(ctx));
+  if (!done) {
+    JSValue m = JS_ToString(ctx, e);
+    const char *q = JS_IsException(m) ? NULL : JS_ToCString(ctx, m);
+    pd_message_simple_error(t, q ? q : "script error");
     JS_FreeCString(ctx, q);
-    JS_FreeValue(ctx, j);
     JS_FreeValue(ctx, m);
     JS_FreeValue(ctx, JS_GetException(ctx));
   }
@@ -461,55 +976,31 @@ static JSValue pd_abort(JSContext *ctx) {
   return JS_EXCEPTION;
 }
 
-// __host(op: int, arg: any, bytes?: Uint8Array | ArrayBuffer). A string arg is sent as it is, the rest as JSON.
-static JSValue pd_host(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
-  PdJs *p = JS_GetContextOpaque(ctx);
-  PdTask *t = p->current;
-  (void)self;
-  if (!t) return JS_ThrowInternalError(ctx, "host call outside of a task");
-  if (t->aborted) return pd_abort(ctx);
-  int32_t op;
-  if (JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
-  t->data_kind = argc > 1 && JS_IsString(argv[1]) ? PD_DATA_STRING : PD_DATA_JSON;
-  JSValue js = t->data_kind == PD_DATA_STRING ? JS_DupValue(ctx, argv[1])
-    : argc > 1 && !JS_IsUndefined(argv[1]) ? JS_JSONStringify(ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED) : JS_UNDEFINED;
-  if (JS_IsException(js)) return js;
-  size_t n = 0;
-  const char *s = JS_IsUndefined(js) ? NULL : JS_ToCStringLen(ctx, &n, js);
-  t->bytes = NULL;
-  t->bytes_len = 0;
-  if (argc > 2 && JS_IsObject(argv[2])) {
-    size_t bn = 0;
-    uint8_t *b = JS_GetUint8Array(ctx, &bn, argv[2]);
-    if (!b) {
-      JS_FreeValue(ctx, JS_GetException(ctx));
-      b = JS_GetArrayBuffer(ctx, &bn, argv[2]);
-    }
-    if (!b) {
-      JS_FreeCString(ctx, s);
-      JS_FreeValue(ctx, js);
-      return JS_EXCEPTION;
-    }
-    t->bytes = b;
-    t->bytes_len = (int64_t)bn;
-  }
+// Gives the message in p->out to Dart and waits for its answer. A script gets the value of the answer.
+static JSValue pd_send(JSContext *ctx, PdJs *p, PdTask *t, int32_t op, bool wrap_bytes) {
   t->state = PD_HOST;
   t->op = op | (p->loading ? PD_NO_WAIT : 0);
-  t->data = (const uint8_t *)s;
-  t->len = (int64_t)n;
+  t->data_kind = PD_DATA_BIN;
+  t->data = p->out.len ? p->out.p : NULL;
+  t->len = (int64_t)p->out.len;
   pd_yield(t);
-  JS_FreeCString(ctx, s);
-  JS_FreeValue(ctx, js);
   const char *r = (const char *)t->reply;
   switch (t->reply_kind) {
+    case PD_REPLY_VALUE:
+      return t->reply_len ? pd_decode(ctx, p, t->reply, t->reply_len) : JS_UNDEFINED;
     case PD_REPLY_JSON:
       return t->reply_len ? JS_ParseJSON(ctx, r, t->reply_len, "<host>") : JS_UNDEFINED;
     case PD_REPLY_STRING:
       return JS_NewStringLen(ctx, r ? r : "", t->reply_len);
-    case PD_REPLY_BYTES:
-      return JS_NewUint8ArrayCopy(ctx, t->reply, t->reply_len);
+    case PD_REPLY_BYTES: {
+      JSValue u = JS_NewUint8ArrayCopy(ctx, t->reply, t->reply_len);
+      if (!wrap_bytes || JS_IsException(u) || JS_IsUndefined(p->b_bytes)) return u;
+      JSValue v = JS_Call(ctx, p->b_bytes, JS_UNDEFINED, 1, (JSValueConst *)&u);
+      JS_FreeValue(ctx, u);
+      return v;
+    }
     case PD_REPLY_ERROR: {
-      JSValue e = JS_ParseJSON(ctx, r, t->reply_len, "<host>");
+      JSValue e = pd_decode(ctx, p, t->reply, t->reply_len);
       if (JS_IsException(e)) return e;
       JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, "__throw");
       JSValue v = JS_Call(ctx, f, JS_UNDEFINED, 1, (JSValueConst *)&e);
@@ -522,6 +1013,169 @@ static JSValue pd_host(JSContext *ctx, JSValueConst self, int argc, JSValueConst
       t->aborted = true;
       return pd_abort(ctx);
   }
+}
+
+// __host(op: int, arg: any, bytes?: Uint8Array | ArrayBuffer).
+static JSValue pd_host(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdTask *t = p->current;
+  (void)self;
+  if (!t) return JS_ThrowInternalError(ctx, "host call outside of a task");
+  if (t->aborted) return pd_abort(ctx);
+  int32_t op;
+  if (JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
+  p->out.len = 0;
+  if (argc > 1 && pd_enc_top(ctx, p, &p->out, argv[1]) < 0) return JS_EXCEPTION;
+  t->bytes = NULL;
+  t->bytes_len = 0;
+  if (argc > 2 && JS_IsObject(argv[2])) {
+    size_t bn = 0;
+    uint8_t *b = JS_GetUint8Array(ctx, &bn, argv[2]);
+    if (!b) {
+      JS_FreeValue(ctx, JS_GetException(ctx));
+      b = JS_GetArrayBuffer(ctx, &bn, argv[2]);
+    }
+    if (!b) return JS_EXCEPTION;
+    t->bytes = b;
+    t->bytes_len = (int64_t)bn;
+  }
+  return pd_send(ctx, p, t, op, false);
+}
+
+// __defer(target, method, args, id) keeps a call that needs no answer. It gives the size of the calls that wait.
+static JSValue pd_defer(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdBuf *b = &p->ops;
+  size_t mark = b->len;
+  int64_t target, id;
+  (void)self, (void)argc;
+  if (JS_ToInt64(ctx, &target, argv[0]) || JS_ToInt64(ctx, &id, argv[3])) return JS_EXCEPTION;
+  pd_u8(b, PD_T_LIST);
+  pd_u32(b, 4);
+  pd_u8(b, PD_T_INT);
+  pd_i64(b, target);
+  pd_u8(b, PD_T_STR);
+  int rc = pd_enc_text(ctx, b, argv[1]);
+  if (rc == 0) {
+    rc = pd_enc_top(ctx, p, b, argv[2]);
+    if (rc == 1) { pd_u8(b, PD_T_NULL); rc = 0; }
+  }
+  if (rc < 0) {
+    b->len = mark;
+    return JS_EXCEPTION;
+  }
+  pd_u8(b, PD_T_INT);
+  pd_i64(b, id);
+  p->ops_count++;
+  return JS_NewInt64(ctx, (int64_t)b->len);
+}
+
+// The deferred calls as a list value, which empties them.
+static void pd_take_ops(PdJs *p, PdBuf *out) {
+  pd_u8(out, PD_T_LIST);
+  pd_u32(out, p->ops_count);
+  pd_raw(out, p->ops.p, p->ops.len);
+  p->ops.len = 0;
+  p->ops_count = 0;
+}
+
+// __prep(target, method, args) writes the message of a call: [target, method, args, deferred calls].
+static JSValue pd_prep(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdBuf *b = &p->out;
+  int64_t target;
+  (void)self, (void)argc;
+  if (JS_ToInt64(ctx, &target, argv[0])) return JS_EXCEPTION;
+  b->len = 0;
+  pd_u8(b, PD_T_LIST);
+  pd_u32(b, 4);
+  pd_u8(b, PD_T_INT);
+  pd_i64(b, target);
+  pd_u8(b, PD_T_STR);
+  int rc = pd_enc_text(ctx, b, argv[1]);
+  if (rc == 0) {
+    rc = pd_enc_top(ctx, p, b, argv[2]);
+    if (rc == 1) { pd_u8(b, PD_T_NULL); rc = 0; }
+  }
+  if (rc < 0) {
+    b->len = 0;
+    return JS_EXCEPTION;
+  }
+  pd_take_ops(p, b);
+  return JS_UNDEFINED;
+}
+
+// __send(op) gives the message of __prep to Dart and returns the answer.
+static JSValue pd_send_fn(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdTask *t = p->current;
+  int32_t op;
+  (void)self, (void)argc;
+  if (!t) return JS_ThrowInternalError(ctx, "host call outside of a task");
+  if (t->aborted) return pd_abort(ctx);
+  if (JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
+  t->bytes = NULL;
+  t->bytes_len = 0;
+  return pd_send(ctx, p, t, op, true);
+}
+
+// __flush(op) sends the deferred calls, if there are some.
+static JSValue pd_flush(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdTask *t = p->current;
+  int32_t op;
+  (void)self, (void)argc;
+  if (p->ops_count == 0) return JS_UNDEFINED;
+  if (!t) return JS_ThrowInternalError(ctx, "host call outside of a task");
+  if (t->aborted) return pd_abort(ctx);
+  if (JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
+  p->out.len = 0;
+  pd_take_ops(p, &p->out);
+  t->bytes = NULL;
+  t->bytes_len = 0;
+  JSValue v = pd_send(ctx, p, t, op, false);
+  if (JS_IsException(v)) return v;
+  JS_FreeValue(ctx, v);
+  return JS_UNDEFINED;
+}
+
+// __mark(kind, object): a value for the encoder that is not what it looks like (see marker() in bridge.js).
+static JSValue pd_mark(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  const char *k = JS_ToCString(ctx, argv[0]);
+  (void)self, (void)argc;
+  if (!k) return JS_EXCEPTION;
+  JSValue m = JS_NewObjectClass(ctx, p->marker_class);
+  if (!JS_IsException(m)) {
+    JS_SetOpaque(m, (void *)(intptr_t)k[0]);
+    JS_SetProperty(ctx, m, p->a_o, JS_DupValue(ctx, argv[1]));
+  }
+  JS_FreeCString(ctx, k);
+  return m;
+}
+
+// __wire() tells a toJSON method that the value goes to Dart.
+static JSValue pd_wire(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  (void)self, (void)argc, (void)argv;
+  return JS_NewBool(ctx, p->wire > 0);
+}
+
+// __bind({bytesOf, proto, wrap, fn, group, decoders, state}): what the decoder calls of bridge.js.
+static JSValue pd_bind(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  (void)self, (void)argc;
+  JSValue *to[] = {&p->b_bytes, &p->b_proto, &p->b_wrap, &p->b_fn, &p->b_group, &p->b_decoders};
+  const char *names[] = {"bytesOf", "proto", "wrap", "fn", "group", "decoders"};
+  for (int i = 0; i < 6; i++) {
+    JS_FreeValue(ctx, *to[i]);
+    *to[i] = JS_GetPropertyStr(ctx, argv[0], names[i]);
+  }
+  JSValue s = JS_GetPropertyStr(ctx, argv[0], "state");
+  if (p->a_state) JS_FreeAtom(ctx, p->a_state);
+  p->a_state = JS_ValueToAtom(ctx, s);
+  JS_FreeValue(ctx, s);
+  return JS_UNDEFINED;
 }
 
 // Called by a settled promise (see __await): puts its parked task back in line.
@@ -600,7 +1254,7 @@ static void pd_main(mco_coro *co) {
     v = JS_Eval(ctx, t->a, t->alen, t->b, JS_EVAL_TYPE_GLOBAL | (t->kind == PD_SCRIPT ? JS_EVAL_FLAG_ASYNC : 0));
   } else {
     JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, t->a);
-    JSValue a = t->blen ? JS_ParseJSON(ctx, t->b, t->blen, "<args>") : JS_UNDEFINED;
+    JSValue a = t->blen ? pd_decode(ctx, p, (const uint8_t *)t->b, t->blen) : JS_UNDEFINED;
     v = JS_IsException(a) ? a : JS_Call(ctx, f, JS_UNDEFINED, 1, (JSValueConst *)&a);
     JS_FreeValue(ctx, a);
     JS_FreeValue(ctx, f);
@@ -613,20 +1267,18 @@ static void pd_main(mco_coro *co) {
   }
   int failed = JS_IsException(v);
   if (!failed) {
-    t->data_kind = JS_IsString(v) ? PD_DATA_STRING : PD_DATA_JSON;
-    JSValue j = t->kind != PD_CALL || JS_IsUndefined(v) ? JS_UNDEFINED
-      : JS_IsString(v) ? JS_DupValue(ctx, v) : JS_JSONStringify(ctx, v, JS_UNDEFINED, JS_UNDEFINED);
-    failed = JS_IsException(j);
-    if (!failed && JS_IsString(j)) {
-      size_t n = 0;
-      const char *s = JS_ToCStringLen(ctx, &n, j);
-      pd_set_result(t, s, n);
-      JS_FreeCString(ctx, s);
-    } else if (!failed) {
-      t->data = NULL;
-      t->len = 0;
+    t->data = NULL;
+    t->len = 0;
+    t->data_kind = PD_DATA_BIN;
+    if (t->kind == PD_CALL && !JS_IsUndefined(v)) {
+      p->out.len = 0;
+      int rc = pd_enc_top(ctx, p, &p->out, v);
+      failed = rc < 0;
+      if (rc == 0) {
+        t->data = p->out.p;
+        t->len = (int64_t)p->out.len;
+      }
     }
-    JS_FreeValue(ctx, j);
   }
   if (failed) pd_set_error(t);
   JS_FreeValue(ctx, v);
@@ -653,7 +1305,7 @@ static int pd_run(PdJs *p, PdTask *t) {
   p->scope = scope;
   p->rt->current_stack_frame = frame;
   if (r != MCO_SUCCESS) {
-    pd_set_result(t, "{\"message\":\"coroutine failed\"}", 30);
+    pd_message_simple_error(t, "coroutine failed");
     t->state = PD_FAILED;
   }
   return t->state;
@@ -673,10 +1325,35 @@ PD_API PdJs *pd_js_new(int64_t limit_ms, int64_t memory_mb) {
   pd_ref_grow(p);
   p->scope = JS_UNDEFINED;
   JS_SetModuleLoaderFunc(p->rt, pd_module_name, pd_module_load, p);
+  static const JSClassDef marker_def = {"Marker"};
+  JS_NewClassID(p->rt, &p->marker_class);
+  JS_NewClass(p->rt, p->marker_class, &marker_def);
+  p->b_bytes = p->b_proto = p->b_wrap = p->b_fn = p->b_group = p->b_decoders = JS_UNDEFINED;
   p->ctx = JS_NewContext(p->rt);
   JS_SetContextOpaque(p->ctx, p);
+  JSContext *c = p->ctx;
+  p->a_toJSON = JS_NewAtom(c, "toJSON");
+  p->a_tick = JS_NewAtom(c, "tick");
+  p->a_props = JS_NewAtom(c, "props");
+  p->a_snap = JS_NewAtom(c, "snap");
+  p->a_snapTick = JS_NewAtom(c, "snapTick");
+  p->a_group = JS_NewAtom(c, "group");
+  p->a_o = JS_NewAtom(c, "o");
+  p->a_i = JS_NewAtom(c, "i");
+  p->a_v = JS_NewAtom(c, "v");
+  p->a_lon = JS_NewAtom(c, "lon");
+  p->a_lat = JS_NewAtom(c, "lat");
+  p->a_m = JS_NewAtom(c, "m");
+  p->a_s = JS_NewAtom(c, "s");
   JSValue g = JS_GetGlobalObject(p->ctx);
   JS_SetPropertyStr(p->ctx, g, "__host", JS_NewCFunction(p->ctx, pd_host, "__host", 3));
+  JS_SetPropertyStr(p->ctx, g, "__defer", JS_NewCFunction(p->ctx, pd_defer, "__defer", 4));
+  JS_SetPropertyStr(p->ctx, g, "__prep", JS_NewCFunction(p->ctx, pd_prep, "__prep", 3));
+  JS_SetPropertyStr(p->ctx, g, "__send", JS_NewCFunction(p->ctx, pd_send_fn, "__send", 1));
+  JS_SetPropertyStr(p->ctx, g, "__flush", JS_NewCFunction(p->ctx, pd_flush, "__flush", 1));
+  JS_SetPropertyStr(p->ctx, g, "__mark", JS_NewCFunction(p->ctx, pd_mark, "__mark", 2));
+  JS_SetPropertyStr(p->ctx, g, "__wire", JS_NewCFunction(p->ctx, pd_wire, "__wire", 0));
+  JS_SetPropertyStr(p->ctx, g, "__bind", JS_NewCFunction(p->ctx, pd_bind, "__bind", 1));
   JS_SetPropertyStr(p->ctx, g, "__await", JS_NewCFunction(p->ctx, pd_await, "__await", 1));
   JS_SetPropertyStr(p->ctx, g, "__scope", JS_NewCFunction(p->ctx, pd_scope, "__scope", 0));
   JS_SetPropertyStr(p->ctx, g, "__tick", JS_NewCFunction(p->ctx, pd_tick, "__tick", 0));
@@ -697,6 +1374,17 @@ PD_API void pd_js_free(PdJs *p) {
   JS_SetHostPromiseRejectionTracker(p->rt, NULL, NULL);
   for (size_t i = 0; i < p->unhandled_count; i++) JS_FreeValue(p->ctx, p->unhandled[i]);
   free(p->unhandled);
+  JSValue *bound[] = {&p->b_bytes, &p->b_proto, &p->b_wrap, &p->b_fn, &p->b_group, &p->b_decoders};
+  for (int i = 0; i < 6; i++) JS_FreeValue(p->ctx, *bound[i]);
+  for (size_t i = 0; i < p->type_count; i++) {
+    JS_FreeValue(p->ctx, p->types[i].proto);
+    free(p->types[i].name);
+  }
+  free(p->types);
+  JSAtom atoms[] = {p->a_toJSON, p->a_state, p->a_tick, p->a_props, p->a_snap, p->a_snapTick, p->a_group, p->a_o, p->a_i, p->a_v, p->a_lon, p->a_lat, p->a_m, p->a_s};
+  for (size_t i = 0; i < sizeof(atoms) / sizeof(atoms[0]); i++) if (atoms[i]) JS_FreeAtom(p->ctx, atoms[i]);
+  free(p->out.p);
+  free(p->ops.p);
   JS_FreeContext(p->ctx);
   JS_FreeRuntime(p->rt);
   free(p->refs);
@@ -722,7 +1410,9 @@ PD_API PdTask *pd_js_start(PdJs *p, int32_t kind, const char *a, int64_t alen, c
   p->epoch++;
   t->a = pd_copy(a, (size_t)alen);
   t->alen = (size_t)alen;
-  t->b = pd_copy(b, (size_t)blen);
+  // (the arguments of a call are decoded before the script runs, and the decoder keeps its own copy if it has to wait)
+  t->borrowed = kind == PD_CALL;
+  t->b = t->borrowed ? (char *)b : pd_copy(b, (size_t)blen);
   t->blen = (size_t)blen;
   mco_desc d = mco_desc_init(pd_main, PD_STACK);
   d.alloc_cb = pd_stack_alloc;
@@ -730,7 +1420,7 @@ PD_API PdTask *pd_js_start(PdJs *p, int32_t kind, const char *a, int64_t alen, c
   d.allocator_data = p;
   d.user_data = t;
   if (mco_create(&t->co, &d) != MCO_SUCCESS) {
-    pd_set_result(t, "{\"message\":\"out of memory\"}", 27);
+    pd_message_simple_error(t, "out of memory");
     t->state = PD_FAILED;
     return t;
   }
@@ -776,8 +1466,7 @@ PD_API const int64_t *pd_js_released(PdJs *p, int64_t *count) {
 PD_API void pd_js_task_free(PdTask *t) {
   if (t->co) mco_destroy(t->co);
   free(t->a);
-  free(t->b);
-  free(t->own);
+  if (!t->borrowed) free(t->b);
   free(t);
 }
 

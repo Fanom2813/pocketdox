@@ -31,7 +31,7 @@ class JsHostError implements Exception {
   final Map<String, Object?> json;
 }
 
-/// A host answer that is text, sent with no JSON step.
+/// A host answer that is text.
 class JsText {
   const JsText(this.value);
 
@@ -39,11 +39,7 @@ class JsText {
 }
 
 /// Answers one `__host(op, arg, bytes)` call of a script. A [Future] parks only that script.
-///
-/// A string [arg] arrives as it is, unless [op] has the bit [jsonArg]: then it is JSON text.
 typedef JsHost = FutureOr<Object?> Function(int op, Object? arg, Uint8List? bytes);
-
-const int jsonArg = 1 << 16;
 
 /// The op of a call that has to be answered at once (PD_NO_WAIT in native/pd_js.c).
 const int _noWait = 1 << 17;
@@ -55,8 +51,324 @@ class JsJson {
   final List<int> bytes;
 }
 
-final Converter<List<int>, Object?> _decoder = utf8.decoder.fuse(json.decoder);
-final Converter<Object?, List<int>> _encoder = JsonUtf8Encoder();
+// The tags of the binary format of the values (see native/pd_js.c). Little endian.
+const int _tNull = 0, _tFalse = 1, _tTrue = 2, _tInt = 3, _tF64 = 4, _tStr = 5, _tList = 6, _tMap = 7, _tBytes = 8;
+const int _tFunc = 10, _tDate = 12, _tJsonRaw = 13, _tGeo = 14, _tTime = 15, _tError = 16, _tObject = 17;
+
+/// What the host does with the values that are more than plain data.
+abstract class JsCodec {
+  /// A Dart object that a script holds, by its number.
+  Object? object(int id);
+
+  /// A function of a script.
+  Object? function(int id);
+
+  Object? date(String text);
+
+  Object? jsonRaw(String text);
+
+  Object? geo(double lon, double lat);
+
+  Object? time(int milliseconds);
+
+  Object? error(String message, String stack, Object? value);
+
+  /// Writes [v], which is none of the plain kinds (null, bool, num, String, List, Map).
+  void write(JsWriter w, Object v);
+}
+
+class _PlainCodec implements JsCodec {
+  const _PlainCodec();
+
+  @override
+  Object? object(int id) => throw UnsupportedError('no objects');
+
+  @override
+  Object? function(int id) => null;
+
+  @override
+  Object? date(String text) => text;
+
+  @override
+  Object? jsonRaw(String text) => text;
+
+  @override
+  Object? geo(double lon, double lat) => <String, double>{'lon': lon, 'lat': lat};
+
+  @override
+  Object? time(int milliseconds) => milliseconds;
+
+  @override
+  Object? error(String message, String stack, Object? value) => JsException(message, stack: stack, value: value);
+
+  @override
+  void write(JsWriter w, Object v) => throw UnsupportedError('can not send a ${v.runtimeType}');
+}
+
+/// Writes values in native memory, where the engine reads them without a copy.
+class JsWriter {
+  JsWriter(this._codec);
+
+  final JsCodec _codec;
+  Pointer<Uint8> _p = malloc<Uint8>(4096);
+  int _cap = 4096;
+  late Uint8List _b = _p.asTypedList(_cap);
+  late ByteData _d = ByteData.sublistView(_b);
+
+  /// The number of bytes written.
+  int len = 0;
+  bool busy = false;
+
+  Pointer<Uint8> get address => _p;
+
+  void reset() => len = 0;
+
+  /// Makes room for [n] more bytes, and one zero byte after them.
+  void need(int n) {
+    if (len + n + 1 <= _cap) return;
+    int c = _cap * 2;
+    while (c < len + n + 1) {
+      c *= 2;
+    }
+    final Pointer<Uint8> q = malloc<Uint8>(c);
+    q.asTypedList(len).setAll(0, _b.sublist(0, len));
+    malloc.free(_p);
+    _p = q;
+    _cap = c;
+    _b = q.asTypedList(c);
+    _d = ByteData.sublistView(_b);
+  }
+
+  /// Puts the zero byte after the data.
+  void end() {
+    need(0);
+    _b[len] = 0;
+  }
+
+  void free() => malloc.free(_p);
+
+  void u8(int v) {
+    need(1);
+    _b[len++] = v;
+  }
+
+  void i64(int v) {
+    need(8);
+    _d.setInt64(len, v, Endian.little);
+    len += 8;
+  }
+
+  void f64(double v) {
+    need(8);
+    _d.setFloat64(len, v, Endian.little);
+    len += 8;
+  }
+
+  /// Bytes with no tag or length.
+  void raw(List<int> v) {
+    need(v.length);
+    _b.setRange(len, len + v.length, v);
+    len += v.length;
+  }
+
+  /// A text with its length, and no tag.
+  void text(String s) {
+    final int n = s.length;
+    need(4 + n * 3);
+    int at = len + 4;
+    bool ascii = true;
+    for (int i = 0; i < n; i++) {
+      final int c = s.codeUnitAt(i);
+      if (c > 0x7f) {
+        ascii = false;
+        break;
+      }
+      _b[at++] = c;
+    }
+    if (ascii) {
+      _d.setUint32(len, n, Endian.little);
+      len = at;
+      return;
+    }
+    final List<int> e = utf8.encode(s);
+    need(4 + e.length);
+    _d.setUint32(len, e.length, Endian.little);
+    len += 4;
+    raw(e);
+  }
+
+  void str(String s) {
+    u8(_tStr);
+    text(s);
+  }
+
+  void bytes(Uint8List v) {
+    need(5 + v.length);
+    _b[len++] = _tBytes;
+    _d.setUint32(len, v.length, Endian.little);
+    len += 4;
+    raw(v);
+  }
+
+  /// The tag of a special kind with its text.
+  void special(int tag, String s) {
+    u8(tag);
+    text(s);
+  }
+
+  void geo(double lon, double lat) {
+    u8(_tGeo);
+    f64(lon);
+    f64(lat);
+  }
+
+  void time(int milliseconds) {
+    u8(_tTime);
+    i64(milliseconds);
+  }
+
+  void function(int id) {
+    u8(_tFunc);
+    i64(id);
+  }
+
+  /// The start of a reference: [flags] 1 means that a snapshot follows, 2 properties (values).
+  void reference(int id, String type, int flags) {
+    u8(9);
+    i64(id);
+    text(type);
+    u8(flags);
+  }
+
+  void count(int tag, int n) {
+    need(5);
+    _b[len++] = tag;
+    _d.setUint32(len, n, Endian.little);
+    len += 4;
+  }
+
+  void value(Object? v) {
+    switch (v) {
+      case null:
+        u8(_tNull);
+      case bool():
+        u8(v ? _tTrue : _tFalse);
+      case int():
+        u8(_tInt);
+        i64(v);
+      case double():
+        u8(_tF64);
+        f64(v);
+      case String():
+        str(v);
+      case List<Object?>():
+        count(_tList, v.length);
+        for (int i = 0; i < v.length; i++) {
+          value(v[i]);
+        }
+      case Map<Object?, Object?>():
+        count(_tMap, v.length);
+        for (final MapEntry<Object?, Object?> e in v.entries) {
+          final Object? k = e.key;
+          text(k is String ? k : '$k');
+          value(e.value);
+        }
+      case Iterable<Object?>():
+        value(v.toList());
+      default:
+        _codec.write(this, v);
+    }
+  }
+}
+
+/// Reads the values that the engine writes. Strings are copied, [Uint8List] too.
+class _Reader {
+  _Reader(this._b, this._codec) : _d = ByteData.sublistView(_b);
+
+  final Uint8List _b;
+  final ByteData _d;
+  final JsCodec _codec;
+  int _at = 0;
+
+  int _u32() {
+    final int v = _d.getUint32(_at, Endian.little);
+    _at += 4;
+    return v;
+  }
+
+  int _i64() {
+    final int v = _d.getInt64(_at, Endian.little);
+    _at += 8;
+    return v;
+  }
+
+  double _f64() {
+    final double v = _d.getFloat64(_at, Endian.little);
+    _at += 8;
+    return v;
+  }
+
+  String _text() {
+    final int n = _u32();
+    final String s = utf8.decode(Uint8List.sublistView(_b, _at, _at + n), allowMalformed: true);
+    _at += n;
+    return s;
+  }
+
+  Object? value() {
+    switch (_b[_at++]) {
+      case _tNull:
+        return null;
+      case _tFalse:
+        return false;
+      case _tTrue:
+        return true;
+      case _tInt:
+        return _i64();
+      case _tF64:
+        return _f64();
+      case _tStr:
+        return _text();
+      case _tList:
+        final int n = _u32();
+        final List<Object?> l = <Object?>[];
+        for (int i = 0; i < n; i++) {
+          l.add(value());
+        }
+        return l;
+      case _tMap:
+        final int n = _u32();
+        final Map<String, Object?> m = <String, Object?>{};
+        for (int i = 0; i < n; i++) {
+          final String k = _text();
+          m[k] = value();
+        }
+        return m;
+      case _tBytes:
+        final int n = _u32();
+        final Uint8List v = Uint8List.fromList(Uint8List.sublistView(_b, _at, _at + n));
+        _at += n;
+        return v;
+      case _tFunc:
+        return _codec.function(_i64());
+      case _tDate:
+        return _codec.date(_text());
+      case _tJsonRaw:
+        return _codec.jsonRaw(_text());
+      case _tGeo:
+        final double lon = _f64();
+        return _codec.geo(lon, _f64());
+      case _tTime:
+        return _codec.time(_i64());
+      case _tError:
+        final String m = _text(), s = _text();
+        return _codec.error(m, s, value());
+      case _tObject:
+        return _codec.object(_i64());
+    }
+    throw StateError('bad message of the engine');
+  }
+}
 
 class JsEngine {
   JsEngine(
@@ -65,13 +377,17 @@ class JsEngine {
     int memoryMb = 512,
     this._describe,
     this._onUnhandled,
-  }) : _js = jsNew(limitMs, memoryMb);
+    JsCodec? codec,
+  }) : _codec = codec ?? const _PlainCodec(),
+       _js = jsNew(limitMs, memoryMb);
 
   static const int _eval = 0, _call = 1, _script = 2, _jobs = 3;
   static const int _done = 0, _failed = 1, _waitsHost = 2;
-  static const int _json = 0, _error = 1, _string = 2, _bytes = 3, _abort = 4;
+  static const int _value = 0, _error = 1, _string = 2, _bytes = 3, _abort = 4, _jsonText = 5;
 
   final JsHost _host;
+  final JsCodec _codec;
+  final List<JsWriter> _writers = <JsWriter>[];
   final Object Function(Object error)? _describe;
   final void Function()? _onUnhandled;
   Timer? _unhandledTimer;
@@ -94,34 +410,39 @@ class JsEngine {
     return _count.value == 0 ? const <int>[] : p.asTypedList(_count.value);
   }
 
-  FutureOr<Object?> eval(String source, String name) => _start(_eval, utf8.encode(source), utf8.encode(name));
+  FutureOr<Object?> eval(String source, String name) =>
+      _start(_eval, (JsWriter w) => w.raw(utf8.encode(source)), (JsWriter w) => w.raw(utf8.encode(name)));
 
   /// [eval] with top level await. The source can be an ES module too.
   FutureOr<Object?> evalScript(String source, String name) =>
-      _start(_script, utf8.encode(source), utf8.encode(name));
+      _start(_script, (JsWriter w) => w.raw(utf8.encode(source)), (JsWriter w) => w.raw(utf8.encode(name)));
 
-  /// Calls the global function [name] with one JSON value.
-  FutureOr<Object?> call(String name, [Object? arg]) => _start(_call, utf8.encode(name), switch (arg) {
-    null => Uint8List(0),
-    JsJson(:final List<int> bytes) => bytes,
-    _ => _encoder.convert(arg),
-  });
+  /// Calls the global function [name] with one value.
+  FutureOr<Object?> call(String name, [Object? arg]) =>
+      _start(_call, (JsWriter w) => w.raw(utf8.encode(name)), arg == null ? null : (JsWriter w) => w.value(arg));
 
-  FutureOr<Object?> _start(int kind, List<int> a, List<int> b) {
+  /// A writer that nobody else is using. The values that the host sends can ask for more values.
+  JsWriter _writer() {
+    final JsWriter w = _writers.isEmpty ? JsWriter(_codec) : _writers.removeLast();
+    w.reset();
+    return w;
+  }
+
+  void _putBack(JsWriter w) => _writers.length < 4 ? _writers.add(w) : w.free();
+
+  FutureOr<Object?> _start(int kind, void Function(JsWriter) a, void Function(JsWriter)? b) {
     if (_closing) throw StateError('the JavaScript engine is closed');
-    final Pointer<Uint8> m = malloc<Uint8>(a.length + b.length + 1);
-    m.asTypedList(a.length + b.length)
-      ..setAll(0, a)
-      ..setAll(a.length, b);
-    final Pointer<JsTask> t = jsStart(
-      _js,
-      kind,
-      m,
-      a.length,
-      m + a.length,
-      b.length,
-    );
-    malloc.free(m);
+    final JsWriter w = _writer();
+    final Pointer<JsTask> t;
+    try {
+      a(w);
+      final int alen = w.len;
+      b?.call(w);
+      // (the memory of Dart is only borrowed: native/pd_js.c copies what it keeps)
+      t = jsStart(_js, kind, w.address, alen, w.address + alen, w.len - alen);
+    } finally {
+      _putBack(w);
+    }
     final FutureOr<Object?> r = _drive(t, null);
     _resumeReady();
     return r;
@@ -133,12 +454,12 @@ class JsEngine {
       final JsTask s = t.ref;
       switch (s.state) {
         case _done:
-          final Object? v = _data(s, false);
+          final Object? v = _read(s);
           return _finish(t, done, v, null);
         case _failed:
-          final Map<String, dynamic> e =
-              _decoder.convert(s.data.asTypedList(s.len))!
-                  as Map<String, dynamic>;
+          final Map<String, dynamic> e = (s.dataKind == 1
+              ? json.decode(utf8.decode(s.data.asTypedList(s.len)))
+              : _read(s))! as Map<String, dynamic>;
           return _finish(
             t,
             done,
@@ -153,8 +474,8 @@ class JsEngine {
           final Object? r;
           try {
             r = _host(
-              s.op & ~(jsonArg | _noWait),
-              _data(s, s.op & jsonArg != 0),
+              s.op & ~_noWait,
+              _read(s),
               s.bytes == nullptr
                   ? null
                   : Uint8List.fromList(s.bytes.asTypedList(s.bytesLen)),
@@ -185,10 +506,7 @@ class JsEngine {
     }
   }
 
-  static Object? _data(JsTask s, bool json) {
-    if (s.dataKind == 1 && !json) return utf8.decode(s.data.asTypedList(s.len), allowMalformed: true);
-    return s.len == 0 ? null : _decoder.convert(s.data.asTypedList(s.len));
-  }
+  Object? _read(JsTask s) => s.len == 0 ? null : _Reader(s.data.asTypedList(s.len), _codec).value();
 
   FutureOr<Object?> _park(
     Pointer<JsTask> t,
@@ -240,7 +558,7 @@ class JsEngine {
       }
       final (Pointer<JsTask>, Completer<Object?>?)? w = _waiting.remove(t.address);
       if (w == null) continue;
-      jsResume(_js, t, _json, nullptr, 0);
+      jsResume(_js, t, _value, nullptr, 0);
       _drive(t, w.$2);
     }
     // (a promise can be rejected first and get its handler a little later)
@@ -254,37 +572,48 @@ class JsEngine {
 
   void _reply(Pointer<JsTask> t, Object? v) {
     if (v == null) {
-      jsResume(_js, t, _json, nullptr, 0);
-    } else if (v is Uint8List) {
-      _send(t, _bytes, v);
-    } else if (v is JsText) {
-      _send(t, _string, utf8.encode(v.value));
-    } else if (v is JsJson) {
-      _send(t, _json, v.bytes);
-    } else {
-      final List<int> json;
-      try {
-        json = _encoder.convert(v);
-      } catch (e) {
-        return _replyError(t, e);
-      }
-      _send(t, _json, json);
+      jsResume(_js, t, _value, nullptr, 0);
+      return;
     }
+    final JsWriter w = _writer();
+    try {
+      final int kind;
+      switch (v) {
+        case Uint8List():
+          w.raw(v);
+          kind = _bytes;
+        case JsText():
+          w.raw(utf8.encode(v.value));
+          kind = _string;
+        case JsJson():
+          w.raw(v.bytes);
+          kind = _jsonText;
+        default:
+          w.value(v);
+          kind = _value;
+      }
+      // (a zero byte follows the data, for JSON text)
+      w.end();
+      jsResume(_js, t, kind, w.address, w.len);
+    } catch (e) {
+      w.reset();
+      _putBack(w);
+      return _replyError(t, e);
+    }
+    _putBack(w);
   }
 
   void _replyError(Pointer<JsTask> t, Object e) {
     final Object d = e is JsHostError ? e.json : _describe?.call(e) ?? <String, Object?>{'message': '$e'};
-    _send(t, _error, d is JsJson ? d.bytes : _encoder.convert(d));
-  }
-
-  void _send(Pointer<JsTask> t, int kind, List<int> data) {
-    // JS_ParseJSON needs a zero byte after the text.
-    final Pointer<Uint8> m = malloc<Uint8>(data.length + 1);
-    m.asTypedList(data.length + 1)
-      ..setAll(0, data)
-      ..[data.length] = 0;
-    jsResume(_js, t, kind, m, data.length);
-    malloc.free(m);
+    final JsWriter w = _writer();
+    try {
+      w.value(d);
+    } catch (e2) {
+      w.reset();
+      w.value(<String, Object?>{'message': '$e2'});
+    }
+    jsResume(_js, t, _error, w.address, w.len);
+    _putBack(w);
   }
 
   /// Stops the waiting scripts and frees the engine.
@@ -304,5 +633,8 @@ class JsEngine {
     while (jsReady(_js) != nullptr) {}
     jsFree(_js);
     malloc.free(_count);
+    for (final JsWriter w in _writers) {
+      w.free();
+    }
   }
 }
