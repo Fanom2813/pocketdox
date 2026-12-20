@@ -18,7 +18,7 @@ import 'package:pocketdox/app/services/record_auth_response.service.dart' as api
 import 'package:pocketdox/app/services/record_helpers.service.dart' as apis;
 import 'package:pocketdox/app/services/static_files.service.dart' as apis;
 import '../../core/base.dart';
-import '../../core/db_connect.dart' show executeResult;
+import '../../core/db_connect.dart' show executeResult, queryWhenFree;
 import '../../core/db_model.dart';
 import '../../core/errors.dart';
 import '../../core/event_request.dart';
@@ -528,16 +528,16 @@ final List<HostType<Object>> _types = <HostType<Object>>[
     },
     methods: {
       'execute': (q, a) => _execute(q),
-      'rowsOf': (q, a) => q.all(),
-      'oneOf': (q, a) => q.one(),
-      'rowsRaw': (q, a) => _rows(q.rows()),
-      'all': (q, a) => _scanAll(a, q, q.all, (c) => newRecordsFromRows(c, q.rows())),
-      'one': (q, a) => _scanOne(a, q, q.one, (c) {
+      'rowsOf': (q, a) => _whenFree(q, (q) => q.all()),
+      'oneOf': (q, a) => _whenFree(q, (q) => q.one()),
+      'rowsRaw': (q, a) => _whenFree(q, (q) => _rows(q.rows())),
+      'all': (q, a) => _whenFree(q, (q) => _scanAll(a, q, q.all, (c) => newRecordsFromRows(c, q.rows()))),
+      'one': (q, a) => _whenFree(q, (q) => _scanOne(a, q, q.one, (c) {
         final List<Record> r = newRecordsFromRows(c, q.rows());
         return r.isEmpty ? throw const dbx.NoRowsException() : r.first;
-      }),
-      'row': (q, a) => q.row(),
-      'column': (q, a) => q.column<Object?>(),
+      })),
+      'row': (q, a) => _whenFree(q, (q) => q.row()),
+      'column': (q, a) => _whenFree(q, (q) => q.column<Object?>()),
     },
   ),
   HostType<SqlResult>(
@@ -774,6 +774,27 @@ class SqlResult {
 List<Object?> _rows(dbx.QueryRows r) => <Object?>[r.columns, r.rows];
 
 DateTime? _deadline(Args a) => a[0] == null ? null : DateTime.fromMillisecondsSinceEpoch(a.integer(0));
+
+/// Reads the rows of [q] with [read]. One that also writes (eg. INSERT ... RETURNING) waits for its turn first.
+FutureOr<Object?> _whenFree(dbx.Query q, Object? Function(dbx.Query q) read) {
+  final (String sql, List<Object?> params) = q.build();
+  final FutureOr<dbx.QueryRows> r = dbx.withDeadline(q.deadline, () => queryWhenFree(q.executor, sql, params));
+  Object? use(dbx.QueryRows rows) => read(dbx.Query(_Fetched(rows), sql));
+  return r is Future<dbx.QueryRows> ? r.then(use) : use(r);
+}
+
+/// Gives rows that are already there.
+class _Fetched implements dbx.DbExecutor {
+  _Fetched(this._rows);
+
+  final dbx.QueryRows _rows;
+
+  @override
+  dbx.QueryRows query(String sql, List<Object?> params) => _rows;
+
+  @override
+  int execute(String sql, List<Object?> params) => throw UnsupportedError('execute');
+}
 
 FutureOr<Object?> _execute(dbx.Query q) {
   final (String sql, List<Object?> params) = q.build();

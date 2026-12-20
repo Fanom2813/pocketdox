@@ -165,6 +165,20 @@ class DbConnection implements DbExecutor {
     return _db.updatedRows;
   });
 
+  /// Runs the statements of [script] that are not done yet.
+  int _executeScript(_Script script) => _timed(script.sql, const <Object?>[], () {
+    while (script.moveToNext()) {
+      final PreparedStatement s = _db.prepare(script.rest);
+      try {
+        s.execute();
+      } finally {
+        s.close();
+      }
+      script.rest = script.rest.substring(s.sql.length);
+    }
+    return _db.updatedRows;
+  });
+
   void close() {
     for (final PreparedStatement s in _statements.values) {
       s.close();
@@ -175,6 +189,26 @@ class DbConnection implements DbExecutor {
       _watch = nullptr;
     }
     _db.close();
+  }
+}
+
+/// Several statements without params. Each one that is done is committed, so when the next one finds the database
+/// locked, the new try must go on with that one.
+class _Script {
+  _Script(this.sql) : rest = sql;
+
+  final String sql;
+
+  /// The statements that are not done yet.
+  String rest;
+
+  // (SQLite skips these too, but then its text of the statement does not say where that starts)
+  static final RegExp _blank = RegExp(r'(?:[\s;]|--[^\n]*|/\*[\s\S]*?(?:\*/|$))+');
+
+  bool moveToNext() {
+    final Match? m = _blank.matchAsPrefix(rest);
+    if (m != null) rest = rest.substring(m.end);
+    return rest != '';
   }
 }
 
@@ -217,14 +251,29 @@ int executeNow(DbExecutor db, String sql, List<Object?> params) =>
 
 /// Runs a statement and gives the number of affected rows and the id of the last new row.
 FutureOr<(int, int)> executeResult(DbExecutor db, String sql, List<Object?> params) {
+  final int Function(DbExecutor db) execute = db is WriteDb ? _write(sql, params) : (DbExecutor db) => executeNow(db, sql, params);
   (int, int) on(DbExecutor db) {
-    final int rows = executeNow(db, sql, params);
+    final int rows = execute(db);
     return (rows, (db is _Tx ? db._conn : db as DbConnection)._db.lastInsertRowId);
   }
 
   if (db is! WriteDb) return on(db);
   return db.isConcurrent(sql) ? on(db._reader) : db.run(on);
 }
+
+/// What [WriteDb.run] needs to execute [sql]. It can be called again after a lock error.
+int Function(DbExecutor db) _write(String sql, List<Object?> params) {
+  if (params.isNotEmpty || !sql.contains(';')) return (DbExecutor db) => executeNow(db, sql, params);
+  final _Script script = _Script(sql);
+  return (DbExecutor db) => (db as DbConnection)._executeScript(script);
+}
+
+/// Gives the rows of a statement. One that also writes (eg. INSERT ... RETURNING) waits for its turn, where
+/// [DbExecutor.query] fails when the database is locked.
+FutureOr<QueryRows> queryWhenFree(DbExecutor db, String sql, List<Object?> params) =>
+    db is! WriteDb || db.isConcurrent(sql) || db._reader.isReadOnly(sql)
+    ? db.query(sql, params)
+    : db.run((DbExecutor conn) => conn.query(sql, params));
 
 /// The write connection of this isolate.
 class WriteDb implements DbExecutor {
@@ -355,10 +404,10 @@ class WriteDb implements DbExecutor {
 
   @override
   FutureOr<int> execute(String sql, List<Object?> params) =>
-      isConcurrent(sql) ? executeNow(_reader, sql, params) : run((DbExecutor db) => executeNow(db, sql, params));
+      isConcurrent(sql) ? executeNow(_reader, sql, params) : run(_write(sql, params));
 
   /// A query that only reads uses the read connection, so it never sees an open transaction.
-  /// Use [run] for a statement that writes and returns rows.
+  /// Use [run] or [queryWhenFree] for a statement that writes and returns rows.
   @override
   QueryRows query(String sql, List<Object?> params) {
     // (the read-only check adds the PRAGMAs and such to the SELECT/WITH of Go)

@@ -1,4 +1,5 @@
 // Dart only: requests, events and logins through hooks of scripts. Upstream only tests that the hooks exist.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dox_core/testing.dart';
@@ -6,6 +7,7 @@ import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/record_tokens.dart';
 import 'package:pocketdox/src/tools/mailer/mailer.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import '../../support/api_scenario.dart';
@@ -36,6 +38,24 @@ void requests(
 Map<String, Object?> json(TestResponse r) => jsonDecode(r.body) as Map<String, Object?>;
 
 void main() {
+  requests(
+    'a write that returns rows waits for the lock',
+    r'''
+      routerAdd("GET", "/returning", (e) => {
+        const r = new DynamicModel({title: ""});
+        $app.db().newQuery("UPDATE demo2 SET title = 'waited' WHERE id = 'llvuca81nly1qls' RETURNING title").one(r);
+        return e.json(200, r.title);
+      });
+    ''',
+    (JsApp js, Send send) async {
+      final Database other = sqlite3.open('${js.app.dataDir()}/data.db')..execute('BEGIN IMMEDIATE');
+      Timer(const Duration(milliseconds: 300), () => other
+        ..execute('COMMIT')
+        ..close());
+      expect((await send('GET', '/returning')).body, '"waited"');
+    },
+  );
+
   requests(
     'a middleware can change the address and the headers',
     r'''

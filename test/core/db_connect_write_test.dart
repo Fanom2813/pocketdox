@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:pocketdox/src/core/db_connect.dart';
 import 'package:pocketdox/src/tools/dbx/executor.dart' show DbExecutor;
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -22,6 +23,58 @@ void main() {
   tearDown(() {
     write.close();
     dir.deleteSync(recursive: true);
+  });
+
+  /// Holds the write lock of [path] with another connection for a while, as another isolate or process does.
+  void holdLock(String path) {
+    final Database other = sqlite3.open(path)..execute('BEGIN IMMEDIATE');
+    addTearDown(other.close);
+    Timer(const Duration(milliseconds: 400), () => other.execute('COMMIT'));
+  }
+
+  for (final (String name, FutureOr<Object?> Function() op) in <(String, FutureOr<Object?> Function())>[
+    ('a write', () => write.execute("INSERT INTO t (v) VALUES ('a')", const <Object?>[])),
+    ('a transaction', () => write.transaction((DbExecutor tx) => tx.execute("INSERT INTO t (v) VALUES ('a')", const <Object?>[]))),
+  ]) {
+    test('$name that waits for another connection leaves the isolate free', () async {
+      holdLock('${dir.path}/data.db');
+      final Stopwatch watch = Stopwatch()..start();
+      int ticks = 0;
+      final Timer timer = Timer.periodic(const Duration(milliseconds: 10), (_) => ticks++);
+      await op();
+      timer.cancel();
+      expect(watch.elapsedMilliseconds, greaterThan(350));
+      expect(ticks, greaterThan(10)); // (a wait inside of SQLite gives none)
+      expect(write.query('SELECT * FROM t', const <Object?>[]).length, 1);
+    });
+  }
+
+  test('a script that has to wait goes on with the statement that was locked', () async {
+    // the lock of a second database, so the first statement is always done before the wait
+    final String path = '${dir.path}/second.db';
+    sqlite3.open(path)
+      ..execute('PRAGMA journal_mode=WAL; CREATE TABLE u (v TEXT)')
+      ..close();
+    await write.execute("ATTACH '$path' AS second", const <Object?>[]);
+    for (final FutureOr<Object?> Function(String sql) run in <FutureOr<Object?> Function(String sql)>[
+      (String sql) => write.execute(sql, const <Object?>[]),
+      (String sql) => executeResult(write, sql, const <Object?>[]),
+    ]) {
+      await write.execute('DELETE FROM t; DELETE FROM second.u', const <Object?>[]);
+      holdLock(path);
+      await run('''
+        -- a comment; INSERT INTO t (v) VALUES ('no');
+        /* INSERT INTO t (v) VALUES ('é;') */ ; INSERT INTO t (v) VALUES ('é;');
+        CREATE TABLE IF NOT EXISTS later (v TEXT);
+        INSERT INTO second.u VALUES ('b');
+        SELECT 1;
+        INSERT INTO later VALUES ('c'); -- the end
+      ''');
+      Future<int> count(String table) => Future<int>.value(
+        write.run((DbExecutor db) => db.query('SELECT * FROM $table', const <Object?>[]).length),
+      );
+      expect((await count('t'), await count('second.u')), (1, 1));
+    }
   });
 
   test('isConcurrent', () {
