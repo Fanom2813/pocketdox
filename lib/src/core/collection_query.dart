@@ -47,7 +47,15 @@ extension AppCollections on BaseApp {
   }
 
   /// ReloadCachedCollections fetches all collections and caches them into the app store.
-  void reloadCachedCollections() => cachedCollections = CollectionsCache(findAllCollections());
+  ///
+  /// The other isolates reload them too, as Go has one cache for the whole process.
+  void reloadCachedCollections() {
+    loadCachedCollections();
+    announceReload(collectionsVersion);
+  }
+
+  /// Like [reloadCachedCollections], for this isolate only.
+  void loadCachedCollections() => cachedCollections = CollectionsCache(findAllCollections());
 
   /// FindCollectionByNameOrId finds a single collection by its name (case insensitive) or id.
   ///

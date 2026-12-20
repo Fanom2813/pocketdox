@@ -51,11 +51,25 @@ HookBinder _tagged<T extends Event>(TaggedHook<T> Function(BaseApp app, List<Str
   return () => hook.unbind([id]);
 };
 
+/// A hook for the start or the stop, which scripts handle once for all isolates.
+HookBinder _once<T extends AppEvent>(Hook<T> Function(BaseApp app) pick, {bool isStart = false}) => (app, h) {
+  final Hook<T> hook = pick(app);
+  FutureOr<void> run(T e) async {
+    if (e.app.isFollowing) return e.next();
+    await h.f.handle(e.app, e);
+    // (the other isolates start with the settings that the script has changed in memory)
+    if (isStart && e.app.isBootstrapped()) e.app.shareSettings();
+  }
+
+  final String id = hook.bind(Handler<T>(id: h.id, func: run, priority: h.priority));
+  return () => hook.unbind([id]);
+};
+
 /// All hooks of the app but onServe, like in Go.
 final Map<String, HookBinder> hookBinders = {
-  'onBootstrap': _hook((app) => app.onBootstrap()),
-  'onBootstrapClear': _hook((app) => app.onBootstrapClear()),
-  'onTerminate': _hook((app) => app.onTerminate()),
+  'onBootstrap': _once((app) => app.onBootstrap(), isStart: true),
+  'onBootstrapClear': _once((app) => app.onBootstrapClear()),
+  'onTerminate': _once((app) => app.onTerminate()),
   'onBackupCreate': _hook((app) => app.onBackupCreate()),
   'onBackupRestore': _hook((app) => app.onBackupRestore()),
   'onModelCreate': _tagged((app, tags) => app.onModelCreate(tags)),
@@ -109,7 +123,21 @@ final Map<String, HookBinder> hookBinders = {
   'onRealtimeSubscribeRequest': _hook((app) => app.onRealtimeSubscribeRequest()),
   'onSettingsListRequest': _hook((app) => app.onSettingsListRequest()),
   'onSettingsUpdateRequest': _hook((app) => app.onSettingsUpdateRequest()),
-  'onSettingsReload': _hook((app) => app.onSettingsReload()),
+  // (once for all isolates, see AppSettings.loadSettings)
+  'onSettingsReload': (app, h) {
+    final String id = app.onSettingsReload().bind(
+      Handler<SettingsReloadEvent>(
+        id: h.id,
+        func: (SettingsReloadEvent e) {
+          if (e.scriptsDone) return e.next();
+          e.scriptsRan = true;
+          return h.f.handle(e.app, e);
+        },
+        priority: h.priority,
+      ),
+    );
+    return () => app.onSettingsReload().unbind(<String>[id]);
+  },
   'onFileDownloadRequest': _tagged((app, tags) => app.onFileDownloadRequest(tags)),
   'onFileTokenRequest': _tagged((app, tags) => app.onFileTokenRequest(tags)),
   'onRecordAuthRequest': _tagged((app, tags) => app.onRecordAuthRequest(tags)),

@@ -74,7 +74,13 @@ class BackupEvent extends AppEvent {
   List<String> exclude = <String>[];
 }
 
-class SettingsReloadEvent extends AppEvent {}
+class SettingsReloadEvent extends AppEvent {
+  /// Dart only: the scripts of another isolate have already handled this change, and their result is loaded.
+  bool scriptsDone = false;
+
+  /// Dart only: whether a script has handled the event in this isolate.
+  bool scriptsRan = false;
+}
 
 // -------------------------------------------------------------------
 // Mailer events data

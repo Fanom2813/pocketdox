@@ -13,6 +13,7 @@ import 'package:pocketdox/src/core/field_file.dart';
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
 import 'package:pocketdox/src/core/record_tokens.dart';
+import 'package:pocketdox/src/native/shared.dart';
 import 'package:pocketdox/src/tools/filesystem/filesystem.dart' as filesystem;
 
 const Set<String> _imageContentTypes = <String>{'image/png', 'image/jpg', 'image/jpeg', 'image/gif', 'image/webp'};
@@ -156,7 +157,7 @@ class FileController {
           final String path = '$baseFilesPath/thumbs_$filename/$name';
           try {
             // create a new thumb if it doesn't exist
-            if (!await fsys.exists(path)) await _createThumb(fsys, originalPath, path, thumbSize);
+            if (!await fsys.exists(path)) await _createThumb(e.app, fsys, originalPath, path, thumbSize);
             event
               ..servedName = name
               ..servedPath = path;
@@ -224,12 +225,42 @@ class FileController {
     }
   }
 
-  /// Requests for the same new thumb wait for one process.
-  Future<void> _createThumb(filesystem.System fsys, String originalPath, String thumbPath, String thumbSize) =>
-      _thumbGenPending[thumbPath] ??= _thumbGenSem
-          .run(() => fsys.createThumb(originalPath, thumbPath, thumbSize))
+  /// Requests for the same new thumb wait for one process, also the ones of other isolates.
+  Future<void> _createThumb(
+    App app,
+    filesystem.System fsys,
+    String originalPath,
+    String thumbPath,
+    String thumbSize,
+  ) =>
+      _thumbGenPending[thumbPath] ??= _createThumbOnce(app, fsys, originalPath, thumbPath, thumbSize)
           // (no arrow function: it would return the removed future, which would then wait for itself)
           .whenComplete(() {
             unawaited(_thumbGenPending.remove(thumbPath));
           });
+
+  Future<void> _createThumbOnce(
+    App app,
+    filesystem.System fsys,
+    String originalPath,
+    String thumbPath,
+    String thumbSize,
+  ) async {
+    final SharedStore store = app.sharedStore();
+    final String key = '@thumb:$thumbPath';
+    // the other isolate can wait for a worker and then make the thumb
+    final Duration maxWait = _thumbGenSem.maxWait * 2;
+    final Stopwatch watch = Stopwatch()..start();
+    while (!store.lock(key, app.isolate)) {
+      if (watch.elapsed > maxWait) throw const AppError('context deadline exceeded');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    try {
+      // it can be there now, from another isolate
+      if (await fsys.exists(thumbPath)) return;
+      await _thumbGenSem.run(() => fsys.createThumb(originalPath, thumbPath, thumbSize));
+    } finally {
+      store.unlock(key);
+    }
+  }
 }

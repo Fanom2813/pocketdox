@@ -29,14 +29,34 @@ class SharedVersion {
     if (_seen == now - 1) _seen = now;
   }
 
+  /// Since the last reload that has failed.
+  Stopwatch? _failed;
+  Duration _retryAfter = _firstRetry;
+  static const Duration _firstRetry = Duration(seconds: 1);
+
+  /// The reload after [takeChange] has failed: it gives true again after a moment, each time a longer one.
+  void failed() {
+    if (_failed != null) return;
+    _failed = Stopwatch()..start();
+  }
+
+  bool _takeRetry() {
+    if (_failed!.elapsed < _retryAfter) return false;
+    _failed = null;
+    if (_retryAfter < const Duration(minutes: 1)) _retryAfter *= 2;
+    return true;
+  }
+
   /// Makes every isolate reload, this one included.
   void bumpAll() => _counter.add();
 
-  /// True once for every change that this isolate does not have yet.
+  /// True once for every change that this isolate does not have yet, and to try a [failed] one again.
   bool takeChange() {
     final int now = _counter.value;
-    if (now == _seen) return false;
+    if (now == _seen) return _failed != null && _takeRetry();
     _seen = now;
+    _failed = null;
+    _retryAfter = _firstRetry;
     return true;
   }
 }

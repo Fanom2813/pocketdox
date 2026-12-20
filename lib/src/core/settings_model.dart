@@ -33,7 +33,12 @@ void registerSettingsHooks(BaseApp app) {
       // auto reload the app settings because we don't know whether
       // the Settings model is the app one or a different one
       me.app.settings().postScan();
-      await me.app.reloadSettings();
+      // (the other isolates need the result of the hooks, so they reload after this one)
+      try {
+        await me.app.loadSettings();
+      } finally {
+        me.app.settingsVersion.bump();
+      }
     }
   }
 
@@ -157,11 +162,14 @@ class Settings implements Model, PostValidator, DBExporter {
   @override
   String toString() => encodeJsonStruct(toJson());
 
+  /// The serialized settings with the sensitive fields.
+  String encode() => encodeJsonStruct(_toJson(secrets: true));
+
   /// DBExport prepares and exports the current settings for db persistence.
   @override
   Map<String, Object?> dbExport(App app) {
     final DateTimeValue now = nowDateTime();
-    final String encoded = encodeJsonStruct(_toJson(secrets: true));
+    final String encoded = encode();
     final String encryptionKey = getenv(app.encryptionEnv());
     return <String, Object?>{
       'id': paramsKeySettings,
@@ -187,7 +195,7 @@ class Settings implements Model, PostValidator, DBExporter {
   ]);
 
   /// Merge merges the "other" settings into the current one.
-  void merge(Settings other) => load(jsonDecode(encodeJsonStruct(other._toJson(secrets: true))) as Map<String, Object?>);
+  void merge(Settings other) => load(jsonDecode(other.encode()) as Map<String, Object?>);
 
   /// Clone creates a new deep copy of the current settings.
   Settings clone() => Settings()

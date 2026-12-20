@@ -35,6 +35,10 @@ Everything else is meant to behave the same. Each point below was found by compa
 New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). These parts of PocketBase are different:
 
 - A changed hook file is loaded without a restart, so `onBootstrap` and `onServe` do not run again.
+- `$app.reloadCachedCollections()` and `$app.reloadSettings()` inside of a transaction: the other threads reload after
+  its end. PocketBase shows them the changes before the commit, and also keeps them after a rollback.
+- `onBootstrap()`, `onBootstrapClear()` and `onTerminate()` of a script run once, in one thread. The settings and the JSON
+  values of `$app.store()` that they change count in all threads, variables of the file and other values do not.
 - Variables of a file can be used in its handlers. Every thread of the server has its own copy.
 - `$app.store()`: JSON values are shared by all threads. Other values, eg. records, are only seen by the thread that
   has set them, and a list or map has to be set again after a change.
@@ -51,5 +55,8 @@ New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). The
 
 ## Dart
 
+- `app.onSettingsReload()`, `app.onBootstrap()`, `app.onBootstrapClear()` and `app.onTerminate()` run in every isolate,
+  because each has its own objects. Use `e.app.isLeader` for work that
+  must happen once. In a script they run once, as in PocketBase.
 - Migrations in Go can not run. `migrate create` makes JavaScript files.
 - The OAuth2 avatar download (`isInternalIP`) refuses more addresses than PocketBase on purpose: 0.0.0.0/8, 100.64.0.0/10, 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4, 64:ff9b:1::/48, and IPv6 addresses that carry an internal IPv4 address (::ffff:0:0/96, ::/96, 64:ff9b::/96, 2002::/16).

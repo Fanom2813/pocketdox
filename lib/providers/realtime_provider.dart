@@ -15,7 +15,8 @@ class RealtimeProvider extends dox.DoxProvider {
   /// The CORS origins of the WebSockets, see [ServeConfig.allowedOrigins].
   final List<String> allowedOrigins;
 
-  BaseApp? _app;
+  /// Static, because Dox copies the provider again to an isolate that restarts after a crash.
+  static BaseApp? _app;
 
   @override
   void setup() {

@@ -112,6 +112,34 @@ void main() {
       );
     }
   });
+
+  // Dart only: the isolates reload on their own, so one that fails must not stay behind the others.
+  test('a failed reload for a change of another isolate is tried again', () async {
+    final TestApp app = await newTestApp();
+    addTearDown(app.cleanup);
+
+    Future<void> until(bool Function() check) async {
+      final Stopwatch time = Stopwatch()..start();
+      while (!check()) {
+        if (time.elapsed > const Duration(seconds: 10)) fail('timeout');
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await app.syncShared();
+      }
+    }
+
+    await app.db().newQuery("UPDATE _params SET value = 'broken' WHERE id = 'settings'").execute();
+    app.settingsVersion.bumpAll();
+    await app.syncShared();
+    await app.db().newQuery('''UPDATE _params SET value = '{"meta":{"appName":"repaired"}}' WHERE id = 'settings' ''').execute();
+    await until(() => app.settings().meta.appName == 'repaired');
+
+    await app.db().newQuery("UPDATE _collections SET listRule = 'id = 1' WHERE name = 'demo2'").execute();
+    await app.db().newQuery('ALTER TABLE _collections RENAME TO _hidden').execute();
+    app.collectionsVersion.bumpAll();
+    await app.syncShared();
+    await app.db().newQuery('ALTER TABLE _hidden RENAME TO _collections').execute();
+    await until(() => app.findCachedCollectionByNameOrId('demo2').listRule == 'id = 1');
+  });
 }
 
 // Go: app.ModelQuery(param).Model("settings", param)

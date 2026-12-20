@@ -146,6 +146,7 @@ class _State {
   Logger? logger;
   CollectionsCache? collections;
   Future<void>? settingsReload;
+  bool isFollowing = false;
 }
 
 class BaseApp with AppHooks {
@@ -232,6 +233,20 @@ class BaseApp with AppHooks {
   /// Whether this is the app of the first isolate, which does the work that must not happen twice.
   bool get isLeader => _state.config.isolate == 0;
 
+  /// Whether this isolate only starts or stops together with another one, which runs the script hooks for it
+  /// (onBootstrap, onBootstrapClear and onTerminate). Go has one start and one stop for the whole process.
+  bool get isFollowing => _state.isFollowing;
+
+  /// Runs [fn], the start or the stop of this isolate, while [isFollowing] is true.
+  Future<void> follow(Future<void> Function() fn) async {
+    _state.isFollowing = true;
+    try {
+      await fn();
+    } finally {
+      _state.isFollowing = false;
+    }
+  }
+
   /// The number of the isolate of this app.
   int get isolate => _state.config.isolate;
 
@@ -255,8 +270,8 @@ class BaseApp with AppHooks {
       _state.logger = initLogger(this);
 
       await runSystemMigrations();
-      reloadCachedCollections();
-      await reloadSettings();
+      loadCachedCollections();
+      await loadSettings(follow: isFollowing);
 
       // try to cleanup the pb_data temp directory (if any)
       if (isLeader) {
@@ -397,19 +412,28 @@ class BaseApp with AppHooks {
     if (s.dbs == null) return null;
     if (s.collectionsVersion.takeChange()) {
       try {
-        reloadCachedCollections();
+        loadCachedCollections();
       } catch (err) {
+        s.collectionsVersion.failed();
         logger().warn('Failed to reload cached collections after notify', <Object?>['error', err]);
       }
     }
     if (s.settingsVersion.takeChange()) {
-      s.settingsReload = reloadSettings()
+      s.settingsReload = loadSettings(follow: true)
           .catchError((Object err) {
+            s.settingsVersion.failed();
             logger().warn('Failed to reload app settings after notify', <Object?>['error', err]);
           })
           .whenComplete(() => s.settingsReload = null);
     }
     return s.settingsReload;
+  }
+
+  /// Tells the other isolates to reload what this one has just reloaded. They can not see the changes of a
+  /// transaction before its end, and after a rollback this isolate has to reload again too.
+  void announceReload(SharedVersion version) {
+    final TxAppInfo? tx = _txInfo;
+    tx == null ? version.bump() : tx.onComplete((_) => version.bumpAll());
   }
 
   /// NewMailClient creates and returns a new SMTP or Sendmail client

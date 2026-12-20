@@ -46,7 +46,7 @@ extension AppBackupRestore on BaseApp {
   /// it is possible the restore to fail during the rename operations.
   Future<void> restoreBackup(String name) async {
     // all isolates of the server see this lock
-    if (!sharedStore().addRaw(storeKeyActiveBackup, name)) throw errActiveBackup;
+    if (!sharedStore().lock(storeKeyActiveBackup, isolate, name)) throw errActiveBackup;
     try {
       final BackupEvent event = BackupEvent()
         ..app = this
@@ -55,7 +55,7 @@ extension AppBackupRestore on BaseApp {
         ..exclude = <String>[localBackupsDirName, localTempDirName, localAutocertCacheDirName, lostFoundDirName];
       await onBackupRestore().trigger(event, (BackupEvent e) => _restore(e, name));
     } finally {
-      sharedStore().remove(storeKeyActiveBackup);
+      sharedStore().unlock(storeKeyActiveBackup);
     }
   }
 }

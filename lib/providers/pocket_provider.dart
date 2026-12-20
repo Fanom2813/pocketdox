@@ -103,36 +103,37 @@ class PocketProvider extends dox.DoxProvider {
     await _setup?.call(app);
 
     // the isolates start together, but only one of them can run the migrations
-    final SharedStore store = app.sharedStore();
-    while (true) {
-      if (store.addRaw(_startedKey, 'running')) {
+    // (what this isolate has left behind, when it starts again after a crash)
+    final SharedStore store = app.sharedStore()..unlockAll(app.isolate);
+    while (store.getRaw(_startedKey) != 'done') {
+      if (store.lock(_startingKey, app.isolate)) {
         try {
           await app.bootstrap();
           await app.runAllMigrations();
           store.setRaw(_startedKey, 'done');
           return app;
-        } catch (_) {
-          store.remove(_startedKey);
-          rethrow;
+        } finally {
+          store.unlock(_startingKey);
         }
       }
-      if (store.getRaw(_startedKey) == 'done') break;
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    await app.bootstrap();
+    await app.follow(app.bootstrap);
     return app;
   }
 
   static const String _startedKey = '@pocketdox:started';
+  static const String _startingKey = '@pocketdox:starting';
 
   @override
   Future<void> shutdown() async {
     final BaseApp? app = _app;
     if (app == null) return;
-    await app.onTerminate().trigger(
+    Future<void> stop() async => app.onTerminate().trigger(
       TerminateEvent()..app = app,
       (TerminateEvent e) => e.app.clearBootstrap(),
     );
+    await (app.isLeader ? stop() : app.follow(stop));
   }
 }
 

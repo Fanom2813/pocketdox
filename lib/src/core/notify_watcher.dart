@@ -76,7 +76,7 @@ void registerNotifyWatcherHooks(BaseApp app) {
   Future<void> settingsNotify(ModelEvent e) async {
     await e.next();
     if (e.model!.pk() != paramsKeySettings) return;
-    e.app.settingsVersion.bump();
+    // (the hook that reloads the settings tells the other isolates)
     await notify(e.app, settingsFile);
   }
 
@@ -124,12 +124,17 @@ StreamSubscription<FileSystemEvent> _watch(App app, String path) {
       };
       if (version == null) return;
       debounce.remove(kind)?.cancel();
-      debounce[kind] = Timer(const Duration(milliseconds: 50), () {
+      debounce[kind] = Timer(const Duration(milliseconds: 50), () async {
         debounce.remove(kind);
         if (!app.isBootstrapped()) return;
         app.logger().debug('Reloading $kind after notify event');
-        version.bumpAll();
-        app.syncShared();
+        // (this isolate first, so that the hooks of scripts run once)
+        try {
+          kind == 'settings' ? await app.reloadSettings() : app.reloadCachedCollections();
+        } catch (err) {
+          app.logger().warn('Failed to reload $kind after notify', <Object?>['error', err]);
+          version.bumpAll(); // (and each isolate tries it again)
+        }
       });
     },
     onError: (Object err) {

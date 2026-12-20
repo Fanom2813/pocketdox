@@ -140,7 +140,7 @@ void registerCollectionHooks(BaseApp app) {
       func: (BootstrapEvent e) async {
         await e.next();
         try {
-          e.app.reloadCachedCollections();
+          e.app.loadCachedCollections();
         } catch (err) {
           throw AppError('failed to load collections cache: $err', err);
         }
@@ -151,7 +151,7 @@ void registerCollectionHooks(BaseApp app) {
 
 void _reloadCache(App app, String message) {
   try {
-    app.reloadCachedCollections();
+    app.loadCachedCollections();
   } catch (err) {
     app.logger().warn(message, <Object?>['error', err]);
   }

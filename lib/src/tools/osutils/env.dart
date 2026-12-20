@@ -1,4 +1,5 @@
-// Dart only: Dart cannot change its own environment, so os.Setenv writes to this copy.
+// Dart only: Dart cannot change its own environment, so the tests write to this copy. (Scripts can not change it,
+// as in PocketBase.)
 import 'dart:io';
 
 /// The environment variables of the process. Changes are seen by this isolate only.

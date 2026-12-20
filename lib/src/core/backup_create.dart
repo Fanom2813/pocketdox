@@ -56,7 +56,7 @@ extension AppBackupCreate on BaseApp {
   ///     are not in it.
   Future<void> createBackup(String name) async {
     // all isolates of the server see this lock
-    if (!sharedStore().addRaw(storeKeyActiveBackup, name)) throw errActiveBackup;
+    if (!sharedStore().lock(storeKeyActiveBackup, isolate, name)) throw errActiveBackup;
 
     try {
       final Stopwatch watch = Stopwatch()..start();
@@ -105,7 +105,7 @@ extension AppBackupCreate on BaseApp {
         logger().debug('[${e.name}] zip archive completed', <Object?>['execTime', _ms(watch)]);
       });
     } finally {
-      sharedStore().remove(storeKeyActiveBackup);
+      sharedStore().unlock(storeKeyActiveBackup);
     }
   }
 }
@@ -124,14 +124,14 @@ Future<String> _createZip(BackupEvent be, String work) async {
   }
 
   final App app = be.app;
-  app.sharedStore().setRaw(_storeKeyDeletedDir, deletedDir);
+  app.sharedStore().lock(_storeKeyDeletedDir, app.isolate, deletedDir);
   try {
     final List<(String, double)> copied = await _zipInWorker(app.dataDir(), work, deletedDir, be.exclude.toList());
     for (final (String file, double ms) in copied) {
       app.logger().debug('$logPrefix$file copy completed', <Object?>['execTime', ms]);
     }
   } finally {
-    app.sharedStore().remove(_storeKeyDeletedDir);
+    app.sharedStore().unlock(_storeKeyDeletedDir);
   }
   return p.join(work, 'backup.zip');
 }

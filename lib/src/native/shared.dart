@@ -87,6 +87,27 @@ class SharedStore {
     (Pointer<Utf8> k, int n) => storeRemove(k, n) == 1,
   );
 
+  /// Takes the lock [key] for the [isolate], with [raw] as its value. False when an isolate already has it.
+  bool lock(String key, int isolate, [String raw = '']) {
+    if (!addRaw(key, raw)) return false;
+    setRaw('$_ownerPrefix$key', '$isolate');
+    return true;
+  }
+
+  void unlock(String key) {
+    remove('$_ownerPrefix$key');
+    remove(key);
+  }
+
+  /// Removes the locks that the [isolate] had when it crashed.
+  void unlockAll(int isolate) {
+    for (final String k in keys()) {
+      if (k.startsWith(_ownerPrefix) && getRaw(k) == '$isolate') unlock(k.substring(_ownerPrefix.length));
+    }
+  }
+
+  static const String _ownerPrefix = '@owner:';
+
   List<String> keys() => _withKey('', (Pointer<Utf8> k, int n) {
     final Pointer<Int64> len = malloc<Int64>();
     final Pointer<Uint8> p = storeKeys(k, n, len);
