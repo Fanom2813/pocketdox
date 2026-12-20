@@ -67,7 +67,8 @@ class FieldRunner {
   ///
   /// It is enabled for missing @request.* fields for backward
   /// compatibility and consistency with all @request.* filter fields and types
-  late final bool _nullifyMissing = _props.first == '@request';
+  // (evaluated eagerly in run(), before _props is consumed)
+  late final bool _nullifyMissing = fieldName.split('.').first == '@request';
 
   /// indicates whether to attach a MultiMatchSubquery condition to the ResolverResult
   bool _withMultiMatch = false;
@@ -214,7 +215,7 @@ class FieldRunner {
   }
 
   ResolverResult _bodyLower(Field field) {
-    final String p = uniqueParam('infoLower');
+    final String p = uniqueParam('infoLower${field.name}');
     return ResolverResult(
       identifier: 'LOWER({:$p})',
       params: <String, Object?>{p: toStringValue(_bodyValue(field))},

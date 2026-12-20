@@ -155,13 +155,13 @@ class Settings implements Model, PostValidator, DBExporter {
 
   /// The serialized settings, without the sensitive fields.
   @override
-  String toString() => encodeJson(toJson());
+  String toString() => encodeJsonStruct(toJson());
 
   /// DBExport prepares and exports the current settings for db persistence.
   @override
   Map<String, Object?> dbExport(App app) {
     final DateTimeValue now = nowDateTime();
-    final String encoded = encodeJson(_toJson(secrets: true));
+    final String encoded = encodeJsonStruct(_toJson(secrets: true));
     final String encryptionKey = getenv(app.encryptionEnv());
     return <String, Object?>{
       'id': paramsKeySettings,
@@ -187,7 +187,7 @@ class Settings implements Model, PostValidator, DBExporter {
   ]);
 
   /// Merge merges the "other" settings into the current one.
-  void merge(Settings other) => load(jsonDecode(encodeJson(other._toJson(secrets: true))) as Map<String, Object?>);
+  void merge(Settings other) => load(jsonDecode(encodeJsonStruct(other._toJson(secrets: true))) as Map<String, Object?>);
 
   /// Clone creates a new deep copy of the current settings.
   Settings clone() => Settings()
@@ -697,5 +697,5 @@ class RateLimitRule extends _Config {
   Duration durationTime() => Duration(seconds: duration);
 
   @override
-  String toString() => encodeJson(toJson());
+  String toString() => encodeJsonStruct(toJson());
 }

@@ -222,7 +222,8 @@ FutureOr<(int, int)> executeResult(DbExecutor db, String sql, List<Object?> para
     return (rows, (db is _Tx ? db._conn : db as DbConnection)._db.lastInsertRowId);
   }
 
-  return db is WriteDb ? db.run(on) : on(db);
+  if (db is! WriteDb) return on(db);
+  return db.isConcurrent(sql) ? on(db._reader) : db.run(on);
 }
 
 /// The write connection of this isolate.
@@ -331,14 +332,33 @@ class WriteDb implements DbExecutor {
     }
   }
 
+  /// Whether [sql] goes to the concurrent connection.
+  ///
+  /// Like the dualDBBuilder.NewQuery of Go this only checks the (case insensitive) SELECT or WITH prefix,
+  /// so a WITH ... INSERT/UPDATE/DELETE is not routed to the write connection.
+  bool isConcurrent(String sql) {
+    int i = 0;
+    while (i < sql.length && _isSpace(sql.codeUnitAt(i))) {
+      i++;
+    }
+    return sql.startsWith(_selectOrWith, i);
+  }
+
+  static bool _isSpace(int c) => c == 0x20 || (c >= 0x09 && c <= 0x0D) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
+      (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+
+  static final RegExp _selectOrWith = RegExp(r'select|with', caseSensitive: false);
+
   @override
-  FutureOr<int> execute(String sql, List<Object?> params) => run((DbExecutor db) => executeNow(db, sql, params));
+  FutureOr<int> execute(String sql, List<Object?> params) =>
+      isConcurrent(sql) ? executeNow(_reader, sql, params) : run((DbExecutor db) => executeNow(db, sql, params));
 
   /// A query that only reads uses the read connection, so it never sees an open transaction.
   /// Use [run] for a statement that writes and returns rows.
   @override
   QueryRows query(String sql, List<Object?> params) {
-    if (_reader.isReadOnly(sql)) return _reader.query(sql, params);
+    // (like Go every SELECT/WITH goes to the concurrent connection; the read-only check adds the PRAGMAs and such)
+    if (isConcurrent(sql) || _reader.isReadOnly(sql)) return _reader.query(sql, params);
     if (_busy) {
       throw DbError.locked();
     }

@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:test/test.dart';
 
 import '../support/api_scenario.dart';
+import '../support/ec_key.dart';
 import '../support/test_app.dart';
 
 void main() {
@@ -381,13 +382,8 @@ void main() {
   });
 
   group('GenerateAppleClientSecret', () {
-    // Go generates a P-256 key at runtime; a generated PKCS8 P-256 key is used here.
-    const String privatePem = '''-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgup/XOo2TA3i1IAIZ
-fIiashfYEosS+LKSazStfDpSPnOhRANCAAQzBA0daDKrs/EUPQOHBZ8Uy0xH+qqM
-iKNA/HAsF4b8zrNS2mKfd6ePAKBtj2A89n4THq/GeVmd/QdWni2GaI/U
------END PRIVATE KEY-----
-''';
+    // Go generates a P-256 key at runtime (ecdsa.GenerateKey), so does this test (PKCS #8, see test/support/ec_key.dart)
+    final String privatePem = newPKCS8PrivateKeyPem();
 
     final List<ApiScenario> scenarios = <ApiScenario>[
       ApiScenario(

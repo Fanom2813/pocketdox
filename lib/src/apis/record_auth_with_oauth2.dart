@@ -480,24 +480,51 @@ Future<ConnectionTask<Socket>> _connectToPublicHost(Uri uri, String? proxyHost, 
   );
 }
 
-/// Whether [ip] is a loopback, unspecified, private, link-local or multicast address.
+/// Whether [ip] is a loopback, unspecified, private, link-local, multicast or other reserved address.
+///
+/// Dart: stricter than Go (see docs/DIFFERENCES.md). It also rejects the shared (100.64.0.0/10), benchmarking
+/// (198.18.0.0/15), IETF (192.0.0.0/24), "this network" (0.0.0.0/8) and reserved (240.0.0.0/4) IPv4 ranges and the
+/// IPv6 addresses that carry an IPv4 address (::ffff:0:0/96, ::/96, 64:ff9b::/96, 2002::/16) when that IPv4
+/// address is internal, as well as the local-use NAT64 prefix 64:ff9b:1::/48.
 bool isInternalIP(InternetAddress ip) {
-  Uint8List b = ip.rawAddress;
-  if (b.length == 16) {
-    final bool isMappedIPv4 = b.take(10).every((int x) => x == 0) && b[10] == 0xff && b[11] == 0xff;
-    if (!isMappedIPv4) {
-      return b.take(15).every((int x) => x == 0) && b[15] < 2 || // :: and ::1
-          (b[0] & 0xfe) == 0xfc || // fc00::/7
-          (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) || // fe80::/10
-          b[0] == 0xff;
-    }
-    b = Uint8List.sublistView(b, 12);
+  final Uint8List b = ip.rawAddress;
+  if (b.length == 4) return _isInternalIPv4(b, 0);
+
+  // :: and ::1
+  if (b.take(15).every((int x) => x == 0) && b[15] < 2) return true;
+  if ((b[0] & 0xfe) == 0xfc) return true; // fc00::/7
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
+  if (b[0] == 0xff) return true; // ff00::/8
+
+  // 64:ff9b:1::/48 (local use NAT64)
+  if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4] == 0 && b[5] == 1) return true;
+
+  final bool zeroPrefix = b.take(10).every((int x) => x == 0);
+  // ::ffff:0:0/96 (IPv4-mapped) and ::/96 (IPv4-compatible)
+  if (zeroPrefix && ((b[10] == 0xff && b[11] == 0xff) || (b[10] == 0 && b[11] == 0))) {
+    return _isInternalIPv4(b, 12);
   }
-  return b[0] == 127 ||
-      b.every((int x) => x == 0) ||
-      b[0] == 10 ||
-      (b[0] == 172 && (b[1] & 0xf0) == 16) ||
-      (b[0] == 192 && b[1] == 168) ||
-      (b[0] == 169 && b[1] == 254) ||
-      (b[0] & 0xf0) == 224;
+  // 64:ff9b::/96 (NAT64)
+  if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b.getRange(4, 12).every((int x) => x == 0)) {
+    return _isInternalIPv4(b, 12);
+  }
+  // 2002::/16 (6to4)
+  if (b[0] == 0x20 && b[1] == 0x02) return _isInternalIPv4(b, 2);
+  return false;
+}
+
+/// Checks the IPv4 address that starts at [i] of [b].
+bool _isInternalIPv4(Uint8List b, int i) {
+  final int a0 = b[i];
+  final int a1 = b[i + 1];
+  return a0 == 0 || // 0.0.0.0/8
+      a0 == 10 ||
+      (a0 == 100 && (a1 & 0xc0) == 64) || // 100.64.0.0/10
+      a0 == 127 ||
+      (a0 == 169 && a1 == 254) ||
+      (a0 == 172 && (a1 & 0xf0) == 16) ||
+      (a0 == 192 && a1 == 0 && b[i + 2] == 0) || // 192.0.0.0/24
+      (a0 == 192 && a1 == 168) ||
+      (a0 == 198 && (a1 & 0xfe) == 18) || // 198.18.0.0/15
+      a0 >= 224; // multicast 224.0.0.0/4 and reserved 240.0.0.0/4
 }

@@ -77,7 +77,8 @@ List<String> toUniqueStringSlice(Object? value) {
       return <String>[v];
     case final JsonRaw v:
       return nonzeroUniques(_decodeStrings(v.raw).$1);
-    case Valuer():
+    case Valuer() || DateTime():
+      // json.Marshaler that doesn't encode to an array of strings (eg. time.Time, types.DateTime)
       return <String>[];
     default:
       return nonzeroUniques(toStringList(value));

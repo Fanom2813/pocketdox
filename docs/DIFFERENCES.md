@@ -50,3 +50,4 @@ New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). The
 ## Dart
 
 - Migrations in Go can not run. `migrate create` makes JavaScript files.
+- The OAuth2 avatar download (`isInternalIP`) refuses more addresses than PocketBase on purpose: 0.0.0.0/8, 100.64.0.0/10, 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4, 64:ff9b:1::/48, and IPv6 addresses that carry an internal IPv4 address (::ffff:0:0/96, ::/96, 64:ff9b::/96, 2002::/16).

@@ -118,6 +118,14 @@ external void watchSet(Pointer<Void> watch, int ms);
 @Native<Void Function(Pointer<Void>)>(symbol: 'pd_watch_free')
 external void watchFree(Pointer<Void> watch);
 
+/// The soft limit of open files of the process, -1 when it is not known.
+@Native<Int64 Function()>(symbol: 'pd_open_files', isLeaf: true)
+external int openFiles();
+
+/// Raises the soft limit of open files to the hard one (like Go does at start) and gives the new soft limit.
+@Native<Int64 Function()>(symbol: 'pd_raise_open_files', isLeaf: true)
+external int raiseOpenFiles();
+
 /// The function of the SQLite library that package:sqlite3 bundles.
 @Native<Void Function(Pointer<Void>)>(
   symbol: 'sqlite3_interrupt',

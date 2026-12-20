@@ -15,7 +15,11 @@ static SRWLOCK lock = SRWLOCK_INIT;
 #define ATOMIC_ADD(p, v) (InterlockedExchangeAdd64((volatile LONG64 *)(p), (v)) + (v))
 #else
 #include <pthread.h>
+#include <sys/resource.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 #define PD_API __attribute__((visibility("default")))
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 #define LOCK() pthread_mutex_lock(&lock)
@@ -274,4 +278,45 @@ PD_API void pd_watch_free(Watch *w) {
   UNLOCK();
   MUTEX_FREE(&w->mutex);
   free(w);
+}
+
+// The soft limit of open files of the process, or -1 when it is not known (also on Windows).
+PD_API int64_t pd_open_files(void) {
+#ifdef _WIN32
+  return -1;
+#else
+  struct rlimit rl;
+  if (getrlimit(RLIMIT_NOFILE, &rl) != 0) return -1;
+  return rl.rlim_cur == RLIM_INFINITY ? INT64_MAX : (int64_t)rl.rlim_cur;
+#endif
+}
+
+// Raises the soft limit of open files to the hard one, like Go does at the start of every program (package os,
+// rlimit.go). Without it a Linux process often has only 1024 files for all its connections, databases and files.
+// It never lowers the limit and ignores a failure. Gives the soft limit after the call (see pd_open_files).
+PD_API int64_t pd_raise_open_files(void) {
+#ifdef _WIN32
+  return -1;
+#else
+  struct rlimit rl;
+  if (getrlimit(RLIMIT_NOFILE, &rl) != 0) return -1;
+  rlim_t want = rl.rlim_max;
+#ifdef __APPLE__
+  // the call fails above kern.maxfilesperproc
+  int mib[2] = {CTL_KERN, KERN_MAXFILESPERPROC};
+  int maxPerProc = 0;
+  size_t size = sizeof(maxPerProc);
+  if (sysctl(mib, 2, &maxPerProc, &size, NULL, 0) == 0 && maxPerProc > 0 && (want == RLIM_INFINITY || want > (rlim_t)maxPerProc))
+    want = (rlim_t)maxPerProc;
+#endif
+  if (want == RLIM_INFINITY || want > rl.rlim_cur) {
+    struct rlimit raised = rl;
+    raised.rlim_cur = want;
+    if (raised.rlim_cur > rl.rlim_cur || rl.rlim_cur != RLIM_INFINITY) {
+      if (raised.rlim_cur != RLIM_INFINITY && raised.rlim_cur < rl.rlim_cur) raised.rlim_cur = rl.rlim_cur; // never lower
+      (void)setrlimit(RLIMIT_NOFILE, &raised);
+    }
+  }
+  return pd_open_files();
+#endif
 }

@@ -246,6 +246,12 @@ Handler<RequestEvent> securityHeaders() => Handler<RequestEvent>(
   },
 );
 
+/// Whether [ip] passes the SuperuserIPs whitelist setting (an empty whitelist allows every IP).
+bool isSuperuserIPAllowed(App app, String ip) {
+  final List<String> ips = app.settings().superuserIPs;
+  return ips.isEmpty || isIPInList(ips, ip);
+}
+
 /// superuserIPsWhitelist middleware checks the current authenticated superuser IP
 /// against the configured SuperuserIPs whitelist setting.
 ///
@@ -255,8 +261,7 @@ Handler<RequestEvent> superuserIPsWhitelist() => Handler<RequestEvent>(
   priority: defaultSuperuserIPsWhitelistMiddlewarePriority,
   func: (RequestEvent e) {
     if (e.hasSuperuserAuth()) {
-      final List<String> ips = e.app.settings().superuserIPs;
-      if (ips.isNotEmpty && !isIPInList(ips, e.realIP())) {
+      if (!isSuperuserIPAllowed(e.app, e.realIP())) {
         throw e.forbiddenError('', const AppError('superuser IP is not whitelisted'));
       }
     }

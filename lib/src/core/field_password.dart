@@ -85,7 +85,10 @@ class PasswordField extends Field implements GetterFinder, SetterFinder, RecordI
   Object? driverValue(Record record) {
     final PasswordFieldValue fp = passwordValue(record);
     if (fp.lastError != null) throw fp.lastError!;
-    if (fp.isPending) throw const AppError('the password is not hashed yet');
+    // Go hashes in the setter, so the driver value is always the hash (the plain value is never exported).
+    // Dart hashes on another isolate (ensureHash) before a save; only a direct dbExport of a record
+    // that has not been through the save hooks gets here and has to make the hash on the spot.
+    fp.ensureHashSync();
     return fp.hash;
   }
 
@@ -211,6 +214,14 @@ class PasswordFieldValue {
         _hashing = null;
       }
     }();
+  }
+
+  /// Makes the pending hash on this isolate (it blocks for the time of one bcrypt hash).
+  void ensureHashSync() {
+    final String? text = _pending;
+    if (text == null) return;
+    hash = Hash.make(text, rounds: _cost);
+    _pending = null;
   }
 
   /// Checks [pass] against the hash, on another isolate.

@@ -23,6 +23,7 @@ import 'package:dox_core/utils/utils.dart' show requestPath;
 import '../core/base.dart';
 import '../core/event_request.dart';
 import '../core/record_model_superusers.dart';
+import '../core/record_tokens.dart';
 import '../tools/hook/hook.dart';
 import '../tools/router/router.dart' hide Route, Router, RouterGroup;
 import '../tools/router/router.dart' as pb show Router;
@@ -367,13 +368,32 @@ class DoxRoutes {
     }
   }
 
-  bool _fromSuperuser(HttpRequest req) {
-    try {
-      final String token = trimBearer(req.headers.value('authorization') ?? '');
-      return token != '' && app.findAuthRecordByToken(token).isSuperuser();
-    } on Exception {
-      return false;
-    }
+  bool _fromSuperuser(HttpRequest req) => isSuperuserSender(
+    app,
+    req.headers.value('authorization') ?? '',
+    (String h) => req.headers[h],
+    req.connectionInfo?.remoteAddress.address,
+  );
+}
+
+/// Whether a request is sent by a superuser, before the middlewares ran. It decides if the body of a route
+/// without a limit is read (see [DoxRoutes._unlimitedBody]).
+///
+/// It does what the loadAuthToken and superuserIPsWhitelist middlewares do: only a regular auth token
+/// (not eg. a file token) of a superuser that comes from a whitelisted IP is accepted.
+bool isSuperuserSender(
+  App app,
+  String authorization,
+  List<String>? Function(String name) header,
+  String? remoteAddress,
+) {
+  try {
+    final String token = trimBearer(authorization);
+    if (token == '' || !app.findAuthRecordByToken(token, const <String>[tokenTypeAuth]).isSuperuser()) return false;
+    final String realIP = realIPOf(app.settings().trustedProxy, header, normalizeRemoteIP(remoteAddress));
+    return isSuperuserIPAllowed(app, realIP);
+  } on Exception {
+    return false;
   }
 }
 

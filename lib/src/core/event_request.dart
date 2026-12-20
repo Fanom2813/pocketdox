@@ -20,6 +20,23 @@ class RequestState extends EventState {
   RequestInfo? info;
 }
 
+/// The logic of [RequestEvent.realIP] for places that have no event yet (eg. the routes that read their own body).
+/// [header] gives all the lines of a request header and [remoteIP] is the already normalized remote address.
+String realIPOf(TrustedProxyConfig proxy, List<String>? Function(String name) header, String remoteIP) {
+  for (final String h in proxy.headers) {
+    final List<String>? values = header(h);
+    if (values == null || values.isEmpty || values.last == '') continue;
+
+    // extract the last header value as we expect to be the one controlled by the proxy
+    final List<String> ips = values.last.split(',');
+    for (final String ip in proxy.useLeftmostIP ? ips : ips.reversed) {
+      final String? parsed = expandIP(ip.trim());
+      if (parsed != null) return parsed;
+    }
+  }
+  return remoteIP;
+}
+
 /// RequestEvent defines the PocketBase router handler event.
 class RequestEvent extends RouterEvent<RequestState> {
   RequestEvent(App app, DoxRequest request) : super(RequestState(app, request));
@@ -45,21 +62,7 @@ class RequestEvent extends RouterEvent<RequestState> {
   /// Be careful when used in a security critical context as it relies on
   /// the trusted proxy to be properly configured and your app to be accessible only through it.
   /// If you are not sure, use e.remoteIP().
-  String realIP() {
-    final TrustedProxyConfig proxy = app.settings().trustedProxy;
-    for (final String h in proxy.headers) {
-      final List<String>? values = this.request.httpHeaders[h];
-      if (values == null || values.isEmpty || values.last == '') continue;
-
-      // extract the last header value as we expect to be the one controlled by the proxy
-      final List<String> ips = values.last.split(',');
-      for (final String ip in proxy.useLeftmostIP ? ips : ips.reversed) {
-        final String? parsed = expandIP(ip.trim());
-        if (parsed != null) return parsed;
-      }
-    }
-    return remoteIP();
-  }
+  String realIP() => realIPOf(app.settings().trustedProxy, (String h) => this.request.httpHeaders[h], remoteIP());
 
   /// HasSuperuserAuth checks whether the current RequestEvent has superuser authentication loaded.
   bool hasSuperuserAuth() => state.auth?.isSuperuser() ?? false;

@@ -4,8 +4,8 @@
 // so each scenario registers a probe route in the app router, runs the Go test body inside of the handler and
 // reports the failures of the body from the sequence (like test/tools/router/event_test.dart).
 //
-// - TestEventRequestRealIP sends the repeated headers with a plain HttpClient (the ApiScenario client takes one
-//   value per header name). The remote address is the loopback one of the test server.
+// - TestEventRequestRealIP sends the repeated headers over a raw socket (the ApiScenario client takes one
+//   value per header name and dart:io folds repeated lines into one). The remote address is the loopback one of the test server.
 import 'dart:async';
 import 'dart:io';
 
@@ -164,20 +164,25 @@ void main() {
           app.settings().trustedProxy.headers = s.trustedHeaders;
           app.settings().trustedProxy.useLeftmostIP = s.useLeftmostIP;
 
-          final HttpClient http = HttpClient();
+          // dart:io folds repeated header lines into one "a, b" line, so the request is written by hand to keep
+          // every value on its own header line like http.Header.Add of the Go test
+          final Uri url = (await testServerUrl()).resolve('/probe');
+          final Socket socket = await Socket.connect(url.host, url.port);
           try {
-            final HttpClientRequest req = await http.getUrl(
-              (await testServerUrl()).resolve('/probe'),
+            final StringBuffer raw = StringBuffer(
+              'GET ${url.path} HTTP/1.1\r\nHost: ${url.host}:${url.port}\r\nConnection: close\r\n',
             );
             headers.forEach((String k, List<String> values) {
               for (final String v in values) {
-                req.headers.add(k, v, preserveHeaderCase: true);
+                raw.write('$k: $v\r\n');
               }
             });
-            final HttpClientResponse res = await req.close();
-            await res.drain<void>();
+            raw.write('\r\n');
+            socket.write(raw.toString());
+            await socket.flush();
+            await socket.drain<void>();
           } finally {
-            http.close(force: true);
+            socket.destroy();
           }
         },
       );

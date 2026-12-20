@@ -322,7 +322,7 @@ class Collection extends BaseModel with CollectionAuthOptions implements DBExpor
 
   /// String returns a string representation of the current collection.
   @override
-  String toString() => encodeJson(toJson());
+  String toString() => encodeJsonStruct(toJson());
 
   /// DBExport prepares and exports the current collection data for db persistence.
   @override
@@ -342,7 +342,7 @@ class Collection extends BaseModel with CollectionAuthOptions implements DBExpor
     'updated': updated,
     'options': switch (type) {
       collectionTypeView => jsonEncode(<String, Object?>{'viewQuery': viewQuery}),
-      collectionTypeAuth => encodeJson(authOptionsJson(withSecrets: true)),
+      collectionTypeAuth => encodeJsonStruct(authOptionsJson(withSecrets: true)),
       _ => '{}',
     },
   };

@@ -4,7 +4,11 @@
 //   1. Dox stops at the biggest limit of the app (see [maxRequestBody]), without holding uploads in memory.
 //      A route without a limit reads its body itself (see DoxRoutes).
 //   2. this middleware checks the limit of the route
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dox_core/dox_core.dart';
+import 'package:dox_core/http/request/http_request_body.dart' show unreadJson;
 
 import '../core/base.dart';
 import '../core/collection_model.dart';
@@ -81,14 +85,35 @@ void applyBodyLimit(RequestEvent e, int limitBytes) {
   final int length = req.httpRequest.contentLength;
   if (length > limitBytes) throw errRequestEntityTooLarge();
 
-  // a chunked body has no length
-  if (length < 0 && req.requestBody.kind == BodyKind.multipart) {
-    int size = 0;
-    for (final MapEntry<String, Object> part in req.requestBody.parts!) {
-      final Object v = part.value;
-      size += v is RequestFile ? v.length : '$v'.length;
-    }
-    if (size > limitBytes) throw errRequestEntityTooLarge();
+  // a chunked body has no length, so the bytes that were read are counted (like Go's maxBytesReader,
+  // for every kind of body)
+  if (length < 0 && _readBodySize(req.requestBody) > limitBytes) throw errRequestEntityTooLarge();
+}
+
+/// The size in bytes of a body that is already read.
+///
+/// A JSON body that is not parsed yet and an urlencoded body give their raw bytes. A multipart body gives the
+/// bytes of its field names, text values and files (the boundaries and part headers that Go counts too
+/// are not kept by Dox). A body that is already parsed as JSON has no raw bytes anymore: it is encoded again.
+int _readBodySize(RequestBody body) {
+  // (before kind: reading the kind parses the JSON)
+  final Uint8List? raw = unreadJson(body);
+  if (raw != null) return raw.length;
+
+  switch (body.kind) {
+    case BodyKind.multipart:
+      int size = 0;
+      for (final MapEntry<String, Object> part in body.parts!) {
+        final Object v = part.value;
+        size += utf8.encode(part.key).length + (v is RequestFile ? v.length : utf8.encode('$v').length);
+      }
+      return size;
+    case BodyKind.urlEncoded:
+      return utf8.encode(body.text ?? '').length;
+    case BodyKind.json:
+      return utf8.encode(jsonEncode(body.json)).length;
+    default:
+      return 0;
   }
 }
 

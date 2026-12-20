@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:pocketdox/src/forms/apple_client_secret_create.dart';
 import 'package:test/test.dart';
 
+import '../support/ec_key.dart';
 import '../support/test_app.dart';
 
 void main() {
@@ -11,14 +12,8 @@ void main() {
     final TestApp app = await newTestApp();
     addTearDown(app.cleanup);
 
-    // Go generates a P-256 key at runtime (ecdsa.GenerateKey + x509.MarshalPKCS8PrivateKey);
-    // a pre-generated PKCS8 P-256 key is used here (same as in apis/settings_test.dart).
-    const String privatePem = '''-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgup/XOo2TA3i1IAIZ
-fIiashfYEosS+LKSazStfDpSPnOhRANCAAQzBA0daDKrs/EUPQOHBZ8Uy0xH+qqM
-iKNA/HAsF4b8zrNS2mKfd6ePAKBtj2A89n4THq/GeVmd/QdWni2GaI/U
------END PRIVATE KEY-----
-''';
+    // Go generates a P-256 key at runtime (ecdsa.GenerateKey), so does this test (PKCS #8, see test/support/ec_key.dart)
+    final String privatePem = newPKCS8PrivateKeyPem();
 
     final List<({String name, Map<String, Object?> formData, bool expectError})> scenarios =
         <({String name, Map<String, Object?> formData, bool expectError})>[

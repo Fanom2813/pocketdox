@@ -93,10 +93,7 @@ abstract class RouterEvent<S extends EventState> extends Event {
   /// Note that if you are behind reverse proxy(ies), this method returns
   /// the IP of the last connecting proxy.
   String remoteIP() {
-    String? ip = request.httpRequest.connectionInfo?.remoteAddress.address ?? request.clientIp;
-    // an IPv4 client of a socket that listens for both
-    if (ip != null && ip.startsWith('::ffff:') && ip.contains('.')) ip = ip.substring(7);
-    return ip == null ? 'invalid IP' : expandIP(ip) ?? 'invalid IP';
+    return normalizeRemoteIP(request.httpRequest.connectionInfo?.remoteAddress.address ?? request.clientIp);
   }
 
   /// FindUploadedFiles extracts all form files of [key] from a http request
@@ -250,6 +247,13 @@ class JsonBody implements JsonWritable {
   void writeJson(JsonWriter w) => w.value(data);
 
   Object? toJson() => data;
+}
+
+/// The normalized form of a remote address, "invalid IP" when it has none.
+String normalizeRemoteIP(String? ip) {
+  // an IPv4 client of a socket that listens for both
+  if (ip != null && ip.startsWith('::ffff:') && ip.contains('.')) ip = ip.substring(7);
+  return ip == null ? 'invalid IP' : expandIP(ip) ?? 'invalid IP';
 }
 
 /// The canonical form of an IP address with IPv6 written in full, or null when [ip] is not valid.

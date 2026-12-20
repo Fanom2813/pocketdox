@@ -91,8 +91,12 @@ final class JsonRaw implements Valuer, JsonWritable {
 /// are sorted and the whole doubles have no ".0".
 String encodeJson(Object? value) => jsonEncode(goJsonValue(value));
 
+/// Like [encodeJson], but the keys keep their order: for the structs of Go (eg. Settings, Collection), whose
+/// fields are marshaled in the order of the declaration and not sorted like the keys of a map.
+String encodeJsonStruct(Object? value) => jsonEncode(goJsonValue(value, sortKeys: false));
+
 /// The plain JSON value that Dart encodes to the same text as Go.
-Object? goJsonValue(Object? v) {
+Object? goJsonValue(Object? v, {bool sortKeys = true}) {
   if (v == null || v is String || v is int || v is bool) return v;
   if (v is double) return jsonNumber(v);
   if (v is Uint8List) return base64.encode(v);
@@ -102,14 +106,14 @@ Object? goJsonValue(Object? v) {
     ];
     final List<Object?> values = v.values.toList();
     final List<int> order = List<int>.generate(keys.length, (int i) => i)
-      ..sort((int a, int b) => keys[a].compareTo(keys[b]));
+      ..sort(sortKeys ? (int a, int b) => keys[a].compareTo(keys[b]) : (int a, int b) => a.compareTo(b));
     return <String, Object?>{
-      for (final int i in order) keys[i]: goJsonValue(values[i]),
+      for (final int i in order) keys[i]: goJsonValue(values[i], sortKeys: sortKeys),
     };
   }
-  if (v is Iterable) return <Object?>[for (final Object? x in v) goJsonValue(x)];
+  if (v is Iterable) return <Object?>[for (final Object? x in v) goJsonValue(x, sortKeys: sortKeys)];
   if (v is GeoPoint) return v.toJson(); // a struct in Go, so its keys are not sorted
-  return goJsonValue((v as dynamic).toJson());
+  return goJsonValue((v as dynamic).toJson(), sortKeys: sortKeys);
 }
 
 /// [s] without the spaces between its values (Go's `json.Compact`).
