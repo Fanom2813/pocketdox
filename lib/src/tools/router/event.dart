@@ -6,7 +6,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dox_core/dox_core.dart';
-import 'package:dox_core/http/request/http_request_body.dart';
 
 import '../filesystem/filesystem.dart' as filesystem;
 import '../hook/hook.dart';
@@ -29,6 +28,9 @@ class EventState {
   final DoxRequest request;
   final ResponseWriter response;
   Map<String, Object?>? store;
+
+  /// Whether a hook, a middleware or a route of the user can run in this request.
+  bool hasCustomCode = false;
 
   /// The pattern of the matched route, with its method ("GET /api/{id}").
   String pattern = '';
@@ -53,6 +55,9 @@ abstract class RouterEvent<S extends EventState> extends Event {
   RouterEvent(this.state);
 
   final S state;
+
+  @override
+  void beforeCustomCode() => state.hasCustomCode = true;
 
   DoxRequest get request => state.request;
   ResponseWriter get response => state.response;
@@ -155,7 +160,9 @@ abstract class RouterEvent<S extends EventState> extends Event {
         }
       }
     }
-    _send(status, 'application/json', JsonBody(out));
+    // Like in Go a later change of [data] is not sent. When only PocketDox itself runs nothing changes it, so Dox
+    // writes the JSON directly into the response, without a copy.
+    _send(status, 'application/json', state.hasCustomCode ? JSON.bytes(out) : JsonBody(out));
   }
 
   /// Stream streams the specified reader into the response.

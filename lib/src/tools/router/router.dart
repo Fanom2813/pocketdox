@@ -16,7 +16,7 @@ export 'event.dart';
 
 /// A route with the middlewares of all its groups, in the order they run.
 class CompiledRoute<T extends Event> {
-  CompiledRoute(this.method, this.pattern, this.hook, this.action);
+  CompiledRoute(this.method, this.pattern, this.hook, this.action, {this.isBuiltIn = false});
 
   /// The HTTP method, empty for any method.
   final String method;
@@ -27,7 +27,13 @@ class CompiledRoute<T extends Event> {
   final Hook<T> hook;
   final FutureOr<void> Function(T e) action;
 
-  FutureOr<void> run(T event) => hook.trigger(event, action);
+  /// Whether the action and all the middlewares are the ones of PocketDox.
+  final bool isBuiltIn;
+
+  FutureOr<void> run(T event) {
+    if (!isBuiltIn) event.beforeCustomCode();
+    return hook.trigger(event, action);
+  }
 }
 
 /// Router defines the root of a route tree with support for routing sub-groups,
@@ -47,6 +53,20 @@ class CompiledRoute<T extends Event> {
 ///	api := r.group("/api")
 ///	api.get("/admins", handler2)
 class Router<T extends Event> extends RouterGroup<T> {
+  final Set<Object> _builtIn = Set<Object>.identity();
+
+  /// Marks everything that is registered now as a part of PocketDox. What comes later is custom code.
+  void markBuiltIn() {
+    void mark(_RouteItem<T> item) {
+      _builtIn
+        ..add(item)
+        ..addAll(item.middlewares);
+      if (item is RouterGroup<T>) item._children.forEach(mark);
+    }
+
+    mark(this);
+  }
+
   /// Returns all routes with their middlewares.
   List<CompiledRoute<T>> compile() {
     // Note that the not found handler of the server cannot run the group middlewares,
@@ -74,7 +94,7 @@ class Router<T extends Event> extends RouterGroup<T> {
         continue;
       }
       final Route<T> v = child as Route<T>;
-      final Hook<T> routeHook = Hook<T>();
+      final Hook<T> routeHook = Hook<T>()..isInternal = true;
 
       // add parent groups middlewares
       for (final RouterGroup<T> p in parents) {
@@ -95,7 +115,15 @@ class Router<T extends Event> extends RouterGroup<T> {
         if (!v._excluded.contains(h.id)) routeHook.bind(h);
       }
 
-      out.add(CompiledRoute<T>(v.method, _pattern(v, group, parents), routeHook, v.action));
+      out.add(
+        CompiledRoute<T>(
+          v.method,
+          _pattern(v, group, parents),
+          routeHook,
+          v.action,
+          isBuiltIn: _builtIn.contains(v) && routeHook.handlers.every(_builtIn.contains),
+        ),
+      );
     }
   }
 }

@@ -1,4 +1,4 @@
-// Ported from: apis/middlewares_gzip.go
+// Partial port of: apis/middlewares_gzip.go (missing: compression of a response that is flushed, it goes out as it is)
 //
 // -------------------------------------------------------------------
 // This middleware is ported from echo/middleware to minimize the breaking
@@ -12,7 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dox_core/http/http_response_handler.dart' show encodeJson;
+import 'package:dox_core/dox_core.dart' show JSON;
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/tools/filesystem/sniff.dart';
 import 'package:pocketdox/src/tools/hook/hook.dart';
@@ -64,11 +64,13 @@ Handler<RequestEvent> gzip([GzipConfig config = const GzipConfig()]) {
 const int _atOnce = 32 << 10;
 
 void _compress(ResponseWriter w, GZipCodec codec, int minLength) {
+  // (the head of a flushed answer is out)
+  if (w.streaming) return;
   final Object? body = w.body;
+  final ResponseHeader h = w.sentHeader;
   // nothing to compress, or something that is compressed already
-  if (body == null || w.header().get('Content-Encoding') != '') return;
+  if (body == null || h.get('Content-Encoding') != '') return;
 
-  final ResponseHeader h = w.header();
   if (body is Stream<List<int>>) {
     h.del('Content-Length');
     h.set('Content-Encoding', _gzipScheme);
@@ -78,7 +80,7 @@ void _compress(ResponseWriter w, GZipCodec codec, int minLength) {
   final List<int> bytes = switch (body) {
     String() => utf8.encode(body),
     List<int>() => body,
-    _ => encodeJson(body),
+    _ => JSON.bytes(body),
   };
   if (bytes.isEmpty || bytes.length < minLength) return;
   if (h.get('Content-Type') == '') h.set('Content-Type', detectContentType(bytes));

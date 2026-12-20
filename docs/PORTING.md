@@ -6,7 +6,7 @@ Upstream lines covered: **90%**. Features checked by hand (`tool/features.txt`):
 
 | Part | Files | Lines |
 | --- | --- | --- |
-| apis | 41 / 41 | 100% |
+| apis | 40 / 41 | 97% |
 | apis tests | 37 / 38 | 99% |
 | cmd | 2 / 2 | 100% |
 | cmd tests | 1 / 1 | 100% |
@@ -246,7 +246,7 @@ Upstream lines covered: **90%**. Features checked by hand (`tool/features.txt`):
 - [x] `apis/middlewares.go`
 - [x] `apis/middlewares_body_limit.go`
 - [x] `apis/middlewares_cors.go`
-- [x] `apis/middlewares_gzip.go`
+- [~] `apis/middlewares_gzip.go` partial: compression of a response that is flushed, it goes out as it is
 - [x] `apis/middlewares_rate_limit.go`
 - [x] `apis/realtime.go`
 - [x] `apis/record_auth.go`

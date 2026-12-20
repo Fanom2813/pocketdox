@@ -51,7 +51,7 @@ Router<RequestEvent> newRouter(App app) {
   bindUIExtensions(app);
   bindRateLimitersCleanup(app);
 
-  return pbRouter;
+  return pbRouter..markBuiltIn();
 }
 
 /// The default router with everything that only a real server has: CORS and the Dashboard.
@@ -72,5 +72,5 @@ Router<RequestEvent> newServeRouter(App app, ServeConfig config) {
   final List<String> wwwRedirects = config.wwwNames;
   if (wwwRedirects.isNotEmpty) pbRouter.bind(<Handler<RequestEvent>>[wwwRedirect(wwwRedirects)]);
 
-  return pbRouter;
+  return pbRouter..markBuiltIn();
 }

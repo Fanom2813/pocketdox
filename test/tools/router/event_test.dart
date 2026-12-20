@@ -372,8 +372,7 @@ void main() {
         status: 200,
         body: body,
         expectedStatus: 200,
-        // Go: without the charset. Dox writes JSON with its own type (see docs/DIFFERENCES.md).
-        expectedHeaders: <String, String>{'content-type': 'application/json; charset=utf-8'},
+        expectedHeaders: <String, String>{'content-type': 'application/json'},
         expectedBody: expectedPickedBody,
       ),
       _WriteScenario(

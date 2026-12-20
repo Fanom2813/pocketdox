@@ -31,6 +31,9 @@ class Event {
   /// It gives a Future only when a later handler gives one. An error is thrown
   /// at once or comes with that Future, so `await e.next()` catches both.
   FutureOr<void> next() => _chain?.run(this);
+
+  /// Dart only: called before handlers that are not a part of PocketDox itself can get this event.
+  void beforeCustomCode() {}
 }
 
 /// A single [Hook] handler.
@@ -93,6 +96,10 @@ class _Handlers<T extends Event> implements _Chain {
 /// ```
 class Hook<T extends Event> {
   List<Handler<T>> _handlers = <Handler<T>>[];
+
+  /// Dart only: whether [trigger] skips [Event.beforeCustomCode]. The router does, it knows its own handlers.
+  bool isInternal = false;
+
   late _Handlers<T> _chain = _Handlers<T>(
     const <FutureOr<void> Function(Object?)>[],
   );
@@ -168,6 +175,7 @@ class Hook<T extends Event> {
   /// proceed.
   FutureOr<void> trigger(T event, [FutureOr<void> Function(T)? last]) {
     final _Handlers<T> chain = _chain;
+    if (!isInternal && chain.funcs.isNotEmpty) event.beforeCustomCode();
     event
       .._chain = chain
       .._position = 0

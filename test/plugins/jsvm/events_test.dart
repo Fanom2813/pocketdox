@@ -153,6 +153,152 @@ void main() {
     },
   );
 
+  // In Go every write goes to the connection: the first status and the headers of that moment stay, bodies are joined.
+  requests(
+    'several writes of one response',
+    r'''
+      routerUse((e) => {
+        const what = e.request.header.get("X-Hook");
+        if (what == "answers") return e.string(202, "from the hook");
+        if (what == "status") e.response.writeHeader(202);
+        if (what == "write") e.response.write("a");
+        e.next();
+        if (what == "late") {
+          e.response.header().set("X-Late", "1");
+          e.response.header().set("X-Early", "changed");
+          e.json(400, { more: 1 });
+        }
+        if (what == "throws") throw new BadRequestError("too late");
+      });
+      routerAdd("GET", "/json", (e) => { e.response.header().set("X-Early", "1"); return e.json(200, { a: 1 }); });
+      routerAdd("GET", "/html", (e) => { e.response.write("<h1>a</h1>"); e.response.write("b"); });
+      routerAdd("GET", "/status", (e) => e.response.writeHeader(418));
+      routerAdd("GET", "/flush", (e) => {
+        e.response.header().set("X-Early", "1");
+        e.response.write("a");
+        e.flush();
+        e.response.header().set("X-Late", "1");
+        e.string(500, "b");
+        e.flush();
+        e.response.write("c");
+        if (e.request.url.query().get("throw")) throw new BadRequestError("too late");
+      });
+      routerAdd("GET", "/gzip", (e) => { e.response.write("a"); e.flush(); e.response.write("b"); }, $apis.gzip());
+      routerAdd("GET", "/gzip-late", (e) => { e.response.writeHeader(201); e.response.write("<p>a</p>"); }, $apis.gzip());
+    ''',
+    (JsApp js, Send send) async {
+      final Map<String, List<Object?>> got = <String, List<Object?>>{};
+      Future<void> add(String name, String url, [String hook = '']) async {
+        final TestResponse r = await send('GET', url, headers: <String, String>{'X-Hook': hook});
+        got[name] = <Object?>[r.status, r.body, r.headers['content-type'], r.headers['x-early'], r.headers['x-late']];
+      }
+
+      await add('the hook answers', '/json', 'answers');
+      await add('a status before the body', '/json', 'status');
+      await add('a body before the body', '/json', 'write');
+      await add('header and body after the body', '/json', 'late');
+      await add('an error after the body', '/json', 'throws');
+      await add('the type comes from the body', '/html');
+      await add('only a status', '/status');
+      await add('flush', '/flush');
+      await add('an error after a flush', '/flush?throw=1');
+      await add('gzip and flush', '/gzip');
+      await add('gzip after a status', '/gzip-late');
+
+      const String text = 'text/plain; charset=utf-8', html = 'text/html; charset=utf-8';
+      expect(got, <String, List<Object?>>{
+        'the hook answers': <Object?>[202, 'from the hook', text, null, null],
+        'a status before the body': <Object?>[202, '{"a":1}', text, null, null],
+        'a body before the body': <Object?>[200, 'a{"a":1}', text, null, null],
+        'header and body after the body': <Object?>[200, '{"a":1}{"more":1}', 'application/json', '1', null],
+        'an error after the body': <Object?>[200, '{"a":1}', 'application/json', '1', null],
+        'the type comes from the body': <Object?>[200, '<h1>a</h1>b', html, null, null],
+        'only a status': <Object?>[418, '', null, null, null],
+        'flush': <Object?>[200, 'abc', text, '1', null],
+        'an error after a flush': <Object?>[200, 'abc', text, '1', null],
+        'gzip and flush': <Object?>[200, 'ab', text, null, null],
+        'gzip after a status': <Object?>[201, '<p>a</p>', html, null, null],
+      });
+    },
+  );
+
+  const String changeLater = r'''
+    onRecordViewRequest((e) => { e.next(); e.record.set("title", "changed"); }, "demo2");
+    onRecordsListRequest((e) => { e.next(); e.records[0].set("title", "changed"); }, "demo2");
+    onRecordCreateRequest((e) => { e.next(); e.record.set("title", "changed"); }, "demo2");
+    onRecordUpdateRequest((e) => e.json(200, { mine: "ü" }), "demo2");
+  ''';
+  Map<String, String> superuser(JsApp js) => <String, String>{
+    'Authorization': js.app.findAuthRecordByEmail('_superusers', 'test@example.com').newAuthToken(),
+  };
+
+  requests('a change after the answer is written is not sent', changeLater, (JsApp js, Send send) async {
+    final Map<String, String> headers = superuser(js);
+    final String id = js.app.findFirstRecordByFilter('demo2', "title = 'test1'").id;
+    const String url = '/api/collections/demo2/records';
+
+    final TestResponse view = await send('GET', '$url/$id', headers: headers);
+    expect(json(view)['title'], 'test1');
+    expect(view.headers['content-type'], 'application/json');
+    expect((await send('GET', url, headers: headers)).body, isNot(contains('changed')));
+    expect((await send('GET', '$url/$id?fields=title', headers: headers)).body, '{"title":"test1"}');
+    expect(json(await send('POST', url, headers: headers, body: <String, Object?>{'title': 'new'}))['title'], 'new');
+
+    js.app.settings().batch
+      ..enabled = true
+      ..maxRequests = 5
+      ..timeout = 10;
+    final TestResponse batch = await send(
+      'POST',
+      '/api/batch',
+      headers: headers,
+      body: <String, Object?>{
+        'requests': <Object?>[
+          <String, Object?>{'method': 'POST', 'url': url, 'body': <String, Object?>{'title': 'part 1'}},
+          <String, Object?>{'method': 'PATCH', 'url': '$url/$id', 'body': <String, Object?>{'title': 'part 2'}},
+        ],
+      },
+    );
+    expect(batch.status, 200, reason: batch.body);
+    final List<dynamic> parts = jsonDecode(batch.body) as List<dynamic>;
+    expect(parts[0]['body']['title'], 'part 1');
+    expect(parts[1]['body'], <String, Object?>{'mine': 'ü'});
+  });
+
+  requests(
+    'a change in a route or a middleware after the answer is written is not sent',
+    r'''
+      routerUse((e) => {
+        const r = $app.findFirstRecordByFilter("demo2", "title = 'test1'");
+        e.set("record", r);
+        e.next();
+        r.set("title", "changed");
+      });
+      routerAdd("GET", "/route", (e) => {
+        const r = $app.findFirstRecordByFilter("demo2", "title = 'test1'");
+        e.json(200, { r });
+        r.set("title", "changed");
+      });
+      routerAdd("GET", "/middleware", (e) => e.json(200, { r: e.get("record") }));
+    ''',
+    (JsApp js, Send send) async {
+      for (final String url in <String>['/route', '/middleware']) {
+        expect((json(await send('GET', url))['r']! as Map<String, Object?>)['title'], 'test1', reason: url);
+      }
+      // (this type shows that the JSON was made at once)
+      expect((await send('GET', '/api/health')).headers['content-type'], 'application/json');
+    },
+  );
+
+  requests('without custom code Dox writes the JSON', '//', (JsApp js, Send send) async {
+    // (the test app counts the events with a handler on every hook)
+    js.app.onRecordsListRequest().unbindAll();
+    for (final String url in <String>['/api/health', '/api/collections/demo2/records']) {
+      final TestResponse r = await send('GET', url, headers: superuser(js));
+      expect((r.status, r.headers['content-type']), (200, 'application/json; charset=utf-8'), reason: url);
+    }
+  });
+
   requests(
     'middlewares',
     r'''

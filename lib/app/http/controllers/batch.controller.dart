@@ -3,6 +3,7 @@
 // Go writes each part of a batch as a multipart request and parses it again. Here a part gets its body and
 // files directly. Its Content-Type header stays the one of the batch request.
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:io';
 
 import 'package:dox_core/dox_core.dart' show BodyKind, DoxRequest, RequestFile;
@@ -288,7 +289,12 @@ Future<BatchRequestResult> _processInternalRequest(
   return BatchRequestResult(
     event.response.status() == 0 ? 200 : event.response.status(),
     // as text, because the next parts can change the same objects
-    out is JsonBody ? JsonRaw(encodeJson(out)) : out,
+    switch (out) {
+      JsonBody() => JsonRaw(encodeJson(out)),
+      // (the JSON is made at once when there are hooks)
+      List<int>() when event.response.header().get('Content-Type') == 'application/json' => JsonRaw(utf8.decode(out)),
+      _ => out,
+    },
   );
 }
 

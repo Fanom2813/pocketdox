@@ -10,22 +10,43 @@ import 'dart:typed_data';
 import 'package:dox_core/dox_core.dart';
 import 'package:dox_http_native/dox_http_native.dart' show NativeResponse;
 
+import '../filesystem/sniff.dart';
+
 /// The response headers, with Go's http.Header methods.
 class ResponseHeader {
+  ResponseHeader() : _values = <String, (String, List<String>)>{};
+  ResponseHeader._(this._values);
+
   // lower case name -> (the name as it is sent, the values)
-  final Map<String, (String, List<String>)> _values = <String, (String, List<String>)>{};
+  final Map<String, (String, List<String>)> _values;
+
+  /// After the status is written, changes are not sent. The first one keeps a copy of what is sent.
+  bool _written = false;
+  Map<String, (String, List<String>)>? _sent;
+
+  void _beforeChange() {
+    if (!_written || _sent != null) return;
+    _sent = _values.map(
+      (String k, (String, List<String>) v) =>
+          MapEntry<String, (String, List<String>)>(k, (v.$1, List<String>.of(v.$2))),
+    );
+  }
 
   String get(String key) => _values[key.toLowerCase()]?.$2.first ?? '';
 
   List<String> values(String key) => _values[key.toLowerCase()]?.$2 ?? const <String>[];
 
-  void set(String key, String value) => _values[key.toLowerCase()] = (key, <String>[value]);
+  void set(String key, String value) {
+    _beforeChange();
+    _values[key.toLowerCase()] = (key, <String>[value]);
+  }
 
   void setIfEmpty(String key, String value) {
     if (get(key) == '') set(key, value);
   }
 
   void add(String key, String value) {
+    _beforeChange();
     final (String, List<String>)? v = _values[key.toLowerCase()];
     if (v == null) {
       set(key, value);
@@ -34,7 +55,10 @@ class ResponseHeader {
     }
   }
 
-  void del(String key) => _values.remove(key.toLowerCase());
+  void del(String key) {
+    _beforeChange();
+    _values.remove(key.toLowerCase());
+  }
 
   void forEach(void Function(String key, List<String> values) fn) {
     for (final (String, List<String>) v in _values.values) {
@@ -57,6 +81,10 @@ class ResponseWriter {
 
   ResponseHeader header() => _header;
 
+  /// The headers that will be sent: the ones from when the status was written. For a middleware that changes
+  /// the collected answer, eg. gzip.
+  ResponseHeader get sentHeader => _header._written ? ResponseHeader._(_header._sent ?? _header._values) : _header;
+
   /// What will be sent: a String, bytes, a stream, or a value that Dox writes as JSON.
   Object? get body => _bytes?.toBytes() ?? _body;
   set body(Object? v) {
@@ -71,7 +99,9 @@ class ResponseWriter {
   int status() => _status;
 
   void writeHeader(int status) {
-    if (_status == 0) _status = status;
+    if (_status != 0) return;
+    _status = status;
+    _header._written = true;
   }
 
   /// Writes a whole body: a String, bytes, a stream, or a value that Dox writes as JSON.
@@ -156,7 +186,17 @@ class ResponseWriter {
       writeHeader(200);
       req.takeOverResponse();
       res.statusCode = _status;
-      _header.forEach(res.headers.set);
+      final ResponseHeader header = sentHeader;
+      if (header.get('Content-Type') == '') {
+        final Object? body = this.body;
+        final String? type = body is Stream<List<int>> ? null : _typeOf(header, body);
+        if (type != null) {
+          header.set('Content-Type', type);
+        } else {
+          res.headers.removeAll(HttpHeaders.contentTypeHeader);
+        }
+      }
+      header.forEach(res.headers.set);
     }
     await _drain(res);
     await res.flush();
@@ -193,19 +233,36 @@ class ResponseWriter {
     }
   }
 
+  /// The type that net/http finds for a body without one. Null when it sends none.
+  static String? _typeOf(ResponseHeader header, Object? body) {
+    if (body == null || header.get('Content-Encoding') != '') return null;
+    final List<int> bytes = _toBytes(
+      body is String && body.length > sniffLen ? body.substring(0, sniffLen) : body,
+    );
+    return bytes.isEmpty ? null : detectContentType(bytes);
+  }
+
   DoxResponse toDox() {
+    final ResponseHeader header = sentHeader;
     final DoxResponse res = DoxResponse(null).statusCode(_status == 0 ? 200 : _status);
     Object? body = _bytes?.takeBytes() ?? _body;
     // Dox sets its own type for JSON. With another type it gets the bytes.
     if (body != null && body is! String && body is! Uint8List && body is! Stream<List<int>>) {
-      final String type = _header.get('Content-Type');
-      if (type != '' && type != 'application/json') {
+      if (header.get('Content-Type') != 'application/json') {
         final List<int> bytes = JSON.bytes(body);
         body = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
       }
     }
     // Without a charset in the type Dox would write text as Latin-1, and change the bytes of a body.
     if (body is String || body is Uint8List) _request?.httpRequest.response.encoding = utf8;
+    if (body != null && body is! Stream<List<int>> && header.get('Content-Type') == '') {
+      final String? type = _typeOf(header, body);
+      if (type != null) {
+        res.contentType(_contentType(type));
+      } else {
+        _request?.httpRequest.response.headers.removeAll(HttpHeaders.contentTypeHeader);
+      }
+    }
     if (body is Uint8List) {
       res.contentBytes(body);
     } else if (body != null) {
@@ -214,7 +271,7 @@ class ResponseWriter {
       // no body has no type (the server starts with text/plain)
       _request?.httpRequest.response.headers.removeAll(HttpHeaders.contentTypeHeader);
     }
-    _header.forEach((String key, List<String> values) {
+    header.forEach((String key, List<String> values) {
       if (key.length == 12 && key.toLowerCase() == 'content-type') {
         res.contentType(_contentType(values.first));
       } else {

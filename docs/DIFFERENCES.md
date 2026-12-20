@@ -4,11 +4,13 @@ Everything else is meant to behave the same. Each point below was found by compa
 
 ## HTTP
 
-- JSON answers have the type `application/json; charset=utf-8` (PocketBase: `application/json`).
+- JSON answers have the type `application/json; charset=utf-8` (PocketBase: `application/json`), except when a hook,
+  middleware or route of you takes part in the request.
 - A body over the limit gets a 413 answer. PocketBase closes the connection.
 - `GET /a/../b` is answered as `/b`. PocketBase redirects to it with 307.
 - The keys of a JSON body are case-sensitive. The JSON reader of Go also takes `Email` for `email`.
 - XML bodies are not read.
+- A response that is flushed is not compressed by the gzip middleware.
 
 ## Realtime
 
