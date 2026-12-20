@@ -53,6 +53,7 @@ Dox does the work where the answer to the client stays the one of PocketBase.
 | Time zones | The `timezone` package, which `dox_scheduler` uses too. Its data needs about 25 MB in an isolate that uses a named zone |
 | `$template` | `dox_view` parses and runs the templates. Ours is the translation of the usual actions of Go (`lib/src/tools/template/translate.dart`), which also makes values safe in URLs, scripts and styles, because `dox_view` only escapes HTML. See [templates.md](templates.md) |
 | Zip files of backups | The `archive` package, in a worker isolate. Dox has nothing for archives |
+| Certificates for HTTPS | Dox serves HTTPS and loads a new certificate without a restart, but does not get one. `lib/src/tools/acme` asks Let's Encrypt for it (`acme_client` only signs with RSA, so the account keys of PocketBase would not work). `basic_utils` makes and reads the certificates |
 | S3 | The signature is from `dox_storage`, the rest is our own |
 
 These are our own, for a reason:
