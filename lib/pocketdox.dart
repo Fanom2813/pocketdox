@@ -13,6 +13,7 @@ export 'app/http/middleware/cors.middleware.dart';
 export 'app/http/middleware/auth.middleware.dart';
 export 'app/http/middleware/default.middleware.dart';
 export 'app/http/middleware/gzip.middleware.dart';
+export 'app/services/mail.service.dart';
 export 'app/services/record_auth_response.service.dart';
 export 'app/services/record_helpers.service.dart';
 export 'app/services/static_files.service.dart';

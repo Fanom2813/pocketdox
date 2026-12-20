@@ -51,7 +51,7 @@ void main() {
 
     const Map<String, int> counts = <String, int>{
       r'$dbx': 15,
-      r'$mails': 5,
+      r'$mails': 6, // (and transport)
       r'$security': 16,
       r'$filesystem': 6,
       r'$apis': 11,
@@ -662,6 +662,69 @@ void main() {
       deterministicJson((m! as mailer.Message).toJson()),
       deterministicJson(jsonDecode(r'''{"from":{"Name":"test_from","Address":"test_from@example.com"},"to":[{"Name":"test_to1","Address":"test_to1@example.com"},{"Name":"test_to2","Address":"test_to2@example.com"}],"bcc":[{"Name":"test_bcc1","Address":"test_bcc1@example.com"},{"Name":"test_bcc2","Address":"test_bcc2@example.com"}],"cc":[{"Name":"test_cc1","Address":"test_cc1@example.com"},{"Name":"test_cc2","Address":"test_cc2@example.com"}],"subject":"test_subject","html":"test_html","text":"test_text","headers":{"header1":"a","header2":"b"},"attachments":{},"inlineAttachments":{}}''')),
     );
+  });
+
+  // Dart only
+  test(r'$mails.transport', () async {
+    final HttpServer server = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => server.close(force: true));
+    final List<(String?, Object?)> got = <(String?, Object?)>[];
+    server.listen((HttpRequest r) async {
+      got.add((r.headers.value('authorization'), jsonDecode(await utf8.decodeStream(r))));
+      r.response.write('{"id":"1"}');
+      await r.response.close();
+    });
+    final JsApp js = await testJsApp();
+    await js.run('''
+      const m = \$mails.transport("resend", { apiKey: "key", endpoint: "http://127.0.0.1:${server.port}/" });
+      const mail = new MailerMessage({
+        from: { address: "from@example.com" }, to: [{ address: "a@example.com" }], replyTo: [{ address: "r@example.com" }],
+        subject: "Hi", html: "<p>x</p>", tags: ["t"],
+      });
+      m.send(mail);
+      m.send(mail);
+    ''');
+    expect(got, hasLength(2));
+    expect(got.last.$1, 'Bearer key');
+    expect(got.last.$2, allOf(containsPair('subject', 'Hi'), containsPair('text', 'x'), containsPair('reply_to', <String>['r@example.com'])));
+    for (final (String call, String message) in <(String, String)>[
+      ('"nope", {}', 'unknown mail transport "nope"'),
+      ('"resend", {}', 'the "resend" mail transport needs the option "apiKey"'),
+    ]) {
+      expect(await js.run('(() => { try { \$mails.transport($call) } catch (e) { return e.message } })()'), message);
+    }
+  });
+
+  // Dart only
+  test(r'$mails.transport with every service', () async {
+    final HttpServer server = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => server.close(force: true));
+    final List<(String, String)> got = <(String, String)>[];
+    server.listen((HttpRequest r) async {
+      got.add((r.uri.path, await utf8.decodeStream(r)));
+      r.response.write('{"id":"1","success":true}');
+      await r.response.close();
+    });
+    final JsApp js = await testJsApp();
+    final String url = 'http://127.0.0.1:${server.port}';
+    final Map<String, String> services = <String, String>{
+      'resend': '{ apiKey: "k", endpoint: "$url/resend" }',
+      'ses': '{ key: "k", secret: "s", region: "eu-west-1", endpoint: "$url/ses" }',
+      'mailgun': '{ apiKey: "k", domain: "example.com", region: "eu", endpoint: "$url" }',
+      'postmark': '{ serverToken: "t", endpoint: "$url/postmark" }',
+      'azure': '{ endpoint: "$url", accessKey: "${base64.encode(utf8.encode('key'))}" }',
+      'cloudflare': '{ accountId: "a", apiToken: "t", endpoint: "$url/cloudflare" }',
+    };
+    for (final MapEntry<String, String> e in services.entries) {
+      got.clear();
+      await js.run('''
+        \$mails.transport("${e.key}", ${e.value}).send(new MailerMessage({
+          from: { address: "from@example.com" }, to: [{ address: "ann@example.com" }], subject: "Hi", text: "x",
+        }));
+      ''');
+      expect(got, hasLength(1), reason: e.key);
+      expect(got.single.$2, contains('ann'), reason: '${e.key}: ${got.single.$1}');
+    }
   });
 
   test('BindCoreValidationError', () async {

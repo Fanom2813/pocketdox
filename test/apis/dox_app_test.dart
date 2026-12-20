@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:dox_core/dox_core.dart';
 import 'package:dox_core/testing.dart';
+import 'package:dox_mailer/dox_mailer.dart' as mail;
 import 'package:path/path.dart' as p;
+import 'package:pocketdox/mailer.dart' show DoxMailer;
 import 'package:pocketdox/pocketdox.dart' hide Route, Router, RouterGroup;
 import 'package:pocketdox/pocketdox.dart' as pb show Router;
 import 'package:pocketdox/src/http/dox_routes.dart';
@@ -55,6 +57,8 @@ class _ApiRouter extends Router {
 
 ServeEvent? _serveEvent;
 
+final mail.ArrayTransport _otherMails = mail.ArrayTransport();
+
 void _setup(BaseApp app) {
   app.onServe().bindFunc((ServeEvent e) {
     _serveEvent = e;
@@ -78,6 +82,15 @@ void main() {
     client = await DoxTestClient.start(
       PocketConfig(
         routers: <Router>[_ApiRouter()],
+        providers: <DoxProvider>[
+          mail.MailProvider(
+            mail.MailConfig(
+              defaultMailer: 'pocketbase',
+              mailers: <String, mail.Transport>{'pocketbase': PocketTransport(), 'other': _otherMails},
+              from: const mail.Address('app@example.com'),
+            ),
+          ),
+        ],
         provider: PocketProvider(
           dataDir: data,
           encryptionEnv: 'pb_test_env',
@@ -220,6 +233,45 @@ void main() {
     final LogEvent e = events.singleWhere((LogEvent e) => '${e.message}'.startsWith('GET /from-hook'));
     expect(e.message, 'GET /from-hook?a=1&token=[REDACTED]&b=%0A%1B[31mfake');
     expect('${e.data}', allOf(contains('token=[REDACTED]&b='), isNot(contains('s3cret'))));
+  });
+
+  test('the mails of Dox use the settings and hooks of PocketBase', () async {
+    final BaseApp app = PocketProvider.app;
+    final mail.ArrayTransport box = mail.ArrayTransport();
+    final String id = app.onMailerSend().bindFunc((MailerEvent e) {
+      e.mailer_ = DoxMailer(box);
+      return e.next();
+    });
+    addTearDown(() => app.onMailerSend().unbind(<String>[id]));
+    mail.Attachment file(String text, [String? cid]) => mail.Attachment(utf8.encode(text), 'a.txt', cid: cid);
+    // (the sender of the settings is used when a message has none)
+    await PocketTransport().send(
+      mail.Message(
+        to: const <mail.Address>[mail.Address('ann@example.com', 'Ann')],
+        replyTo: const <mail.Address>[mail.Address('reply@example.com')],
+        subject: 'Hi',
+        html: '<b>x</b>',
+        attachments: <mail.Attachment>[file('1'), file('2'), file('3', 'logo')],
+      ),
+    );
+    final mail.Message m = box.messages.single;
+    expect(m.from!.email, app.settings().meta.senderAddress);
+    expect((m.to.single.name, m.replyTo.single.email, m.text), ('Ann', 'reply@example.com', 'x'));
+    expect(
+      <Object?>[for (final mail.Attachment a in m.attachments) (a.filename, a.cid, utf8.decode(a.bytes))],
+      <Object?>[('a.txt', null, '1'), ('2-a.txt', null, '2'), ('logo', 'logo', '3')],
+    );
+
+    // `Mail` of Dox, with the default mailer and another one
+    final mail.Message hello = mail.Message(
+      to: const <mail.Address>[mail.Address('ann@example.com')],
+      subject: 'Hello',
+      text: 'x',
+    );
+    await mail.Mail.send(hello);
+    expect((box.messages.last.subject, box.messages.last.from!.email), ('Hello', 'app@example.com'));
+    await mail.Mail.mailer('other').send(hello);
+    expect((box.messages.length, _otherMails.messages.single.subject), (2, 'Hello'));
   });
 
   test('the app is in the container', () => expect(Dox().ioc.get<BaseApp>(), same(PocketProvider.app)));

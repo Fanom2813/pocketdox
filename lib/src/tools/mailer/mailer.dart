@@ -1,21 +1,30 @@
 // Ported from: tools/mailer/mailer.go
+// Ported from: tools/mailer/smtp.go
+// Ported from: tools/mailer/sendmail.go
 //
-// Dox sends the mails: the classes here are the PocketBase API on top of the transports
-// and the MIME builder of dox_mailer.
+// The mail API of PocketBase. Dox writes and sends the mails, with any of its transports, see docs/mail.md.
+// Differences from Go (github.com/domodwyer/mailyak):
+//  - no answer in 30 seconds is an error (Go waits without an end)
+//  - HTML and text are a multipart/alternative, with the inline files in a multipart/related (Go puts everything in a
+//    multipart/mixed). With sendmail too, where Go sends only one of them and no attachments
+//  - normal attachments have no Content-ID, so `cid:` links need an inline attachment
+//  - a custom header replaces a standard header with the same name (Go sends both)
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dox_core/dox_core.dart' show Dox;
 import 'package:dox_mailer/dox_mailer.dart' as dox;
+import 'package:path/path.dart' as p;
 
+import '../errors.dart';
 import '../filesystem/mimetype.dart';
 import '../hook/hook.dart';
 import 'html2text.dart';
 
-export 'sendmail.dart';
-export 'smtp.dart' show SMTPClient, smtpAuthLogin, smtpAuthPlain;
+const String smtpAuthPlain = 'PLAIN';
+const String smtpAuthLogin = 'LOGIN';
 
 /// Address represents a single mail address (Go's net/mail.Address).
 class Address {
@@ -27,59 +36,11 @@ class Address {
   /// Proper name; may be empty.
   final String name;
 
-  /// String formats the address as a valid RFC 5322 address.
-  /// If the address's name contains non-ASCII characters
-  /// the name will be rendered according to RFC 2047.
+  /// Only for people to read. The mail gets the one of Dox, which also encodes other characters.
   @override
-  String toString() {
-    final int at = address.lastIndexOf('@');
-    String local = at < 0 ? address : address.substring(0, at);
-    // Add quotes if needed
-    if (!_dotAtom.hasMatch(local)) local = _quote(local);
-    final String s = '<$local@${at < 0 ? '' : address.substring(at + 1)}>';
-    if (name == '') return s;
-    // If every character is printable ASCII, quoting is simple.
-    if (_printable.hasMatch(name)) return '${_quote(name)} $s';
-    // Text in an encoded-word in a display-name must not contain certain
-    // characters like quotes or parentheses (see RFC 2047 section 5.3).
-    // When this is the case encode the name using base64 encoding.
-    return name.contains(_special) ? '${_encodeWord(name, _base64)} $s' : '${_encodeWord(name, _qEncode)} $s';
-  }
+  String toString() => name == '' ? '<$address>' : '"$name" <$address>';
 
   Map<String, Object?> toJson() => <String, Object?>{'Name': name, 'Address': address};
-
-  static final RegExp _dotAtom = RegExp(r"^(?:[\w!#$%&'*+/=?^`{|}~-]+(?:\.[\w!#$%&'*+/=?^`{|}~-]+)*)?$");
-  static final RegExp _printable = RegExp(r'^[\t\x20-\x7E]*$');
-  static final RegExp _special = RegExp(r'''["#$%&'(),.:;<>@\[\]^`{|}~]''');
-
-  static String _quote(String s) => '"${s.replaceAllMapped(RegExp(r'["\\]'), (Match m) => '\\${m[0]}')}"';
-
-  static String _base64(List<int> b) => 'b?${base64.encode(b)}';
-
-  static String _qEncode(List<int> bytes) =>
-      'q?${bytes.map((int b) {
-        if (b == 0x20) return '_';
-        final bool plain = b > 0x20 && b < 0x7F && b != 0x3D && b != 0x3F && b != 0x5F;
-        return plain ? String.fromCharCode(b) : '=${b.toRadixString(16).toUpperCase().padLeft(2, '0')}';
-      }).join()}';
-
-  /// One or more encoded words of at most 75 chars.
-  static String _encodeWord(String text, String Function(List<int> bytes) encode) {
-    const int max = 75 - '=?utf-8?'.length - '?='.length;
-    final List<String> words = <String>[];
-    List<int> chunk = <int>[];
-    for (final int rune in text.runes) {
-      final List<int> next = <int>[...chunk, ...utf8.encode(String.fromCharCode(rune))];
-      if (chunk.isNotEmpty && encode(next).length > max) {
-        words.add(encode(chunk));
-        chunk = utf8.encode(String.fromCharCode(rune));
-      } else {
-        chunk = next;
-      }
-    }
-    words.add(encode(chunk));
-    return words.map((String w) => '=?utf-8?$w?=').join(' ');
-  }
 }
 
 /// Message defines a generic email message struct.
@@ -95,6 +56,9 @@ class Message {
     Map<String, String>? headers,
     Map<String, Stream<List<int>>>? attachments,
     Map<String, Stream<List<int>>>? inlineAttachments,
+    this.replyTo = const <Address>[],
+    this.tags = const <String>[],
+    this.metadata = const <String, String>{},
   }) : to = to ?? <Address>[],
        bcc = bcc ?? <Address>[],
        cc = cc ?? <Address>[],
@@ -112,6 +76,11 @@ class Message {
   Map<String, String> headers;
   Map<String, Stream<List<int>>> attachments;
   Map<String, Stream<List<int>>> inlineAttachments;
+
+  /// From Dox: the addresses for answers, and what some mail services use for their reports.
+  List<Address> replyTo;
+  List<String> tags;
+  Map<String, String> metadata;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'from': from,
@@ -164,43 +133,11 @@ abstract class HookedMailer implements SendInterceptor {
   Future<void> deliver(Message m);
 }
 
-/// addressesToStrings converts the provided address to a list of serialized RFC 5322 strings.
-///
-/// To export only the email part of mail.Address, you can set withName to false.
-List<String> addressesToStrings(List<Address> addresses, bool withName) => <String>[
-  // keep only the email part to avoid wrapping in angle-brackets
-  for (final Address a in addresses) withName && a.name != '' ? '$a' : a.address,
-];
-
-/// detectReaderMimeType reads the first couple bytes of the reader to detect its MIME type.
-///
-/// Returns a new combined reader from the partial read + the remaining of the original reader.
-Future<(Stream<List<int>>, String)> detectReaderMimeType(Stream<List<int>> r) async {
-  final StreamIterator<List<int>> it = StreamIterator<List<int>>(r);
-  final BytesBuilder head = BytesBuilder(copy: false);
-  while (head.length < readLimit && await it.moveNext()) {
-    head.add(it.current);
-  }
-  final Uint8List first = head.takeBytes();
-  Stream<List<int>> all() async* {
-    try {
-      yield first;
-      while (await it.moveNext()) {
-        yield it.current;
-      }
-    } finally {
-      await it.cancel();
-    }
-  }
-
-  return (all(), '${detect(first)}');
-}
-
 final RegExp _lineBreaks = RegExp('\r?\n');
 String _oneLine(String s) => s.replaceAll(_lineBreaks, '');
 
 /// The Dox message of [m]. With [generateText] a missing plain text is made from the HTML.
-Future<dox.Message> toDoxMessage(Message m, {required bool generateText}) async {
+Future<dox.Message> _toDox(Message m, {required bool generateText}) async {
   List<dox.Address> addresses(List<Address> list) => <dox.Address>[
     for (final Address a in list)
       if (_oneLine(a.address) != '') _toDoxAddress(a),
@@ -230,6 +167,9 @@ Future<dox.Message> toDoxMessage(Message m, {required bool generateText}) async 
     headers: <String, String>{
       for (final MapEntry<String, String> e in m.headers.entries) _oneLine(e.key): _oneLine(e.value),
     },
+    replyTo: addresses(m.replyTo),
+    tags: m.tags,
+    metadata: m.metadata,
   );
 }
 
@@ -246,7 +186,7 @@ class _Built implements dox.MimeBuilder {
 }
 
 /// The builder for [m]: a worker encodes the attachments when they are big.
-Future<dox.MimeBuilder> mimeBuilderFor(dox.Message m, {bool includeBcc = false}) async {
+Future<dox.MimeBuilder> _mimeBuilder(dox.Message m, {bool includeBcc = false}) async {
   final int size = m.attachments.fold(0, (int n, dox.Attachment a) => max(n, a.bytes.length));
   if (size < 256 << 10) return dox.MimeBuilder();
   return _Built(await _buildInWorker(m, includeBcc));
@@ -254,3 +194,106 @@ Future<dox.MimeBuilder> mimeBuilderFor(dox.Message m, {bool includeBcc = false})
 
 Future<dox.MimeMessage> _buildInWorker(dox.Message m, bool includeBcc) =>
     Dox().compute(() => dox.MimeBuilder().build(m, includeBcc: includeBcc));
+
+/// Sends with any transport of Dox, eg. `DoxMailer(ResendTransport(apiKey: '...'))`.
+class DoxMailer extends HookedMailer {
+  DoxMailer(this.transport);
+
+  final dox.Transport transport;
+
+  @override
+  Future<void> deliver(Message m) async => transport.send(await _toDox(m, generateText: true));
+}
+
+/// SMTPClient defines a SMTP mail client structure that implements [Mailer].
+class SMTPClient extends HookedMailer {
+  SMTPClient({
+    this.host = '',
+    this.port = 0,
+    this.username = '',
+    this.password = '',
+    this.tls = false,
+    this.authMethod = '',
+    this.localName = '',
+  });
+
+  bool tls;
+  int port;
+  String host;
+  String username;
+  String password;
+
+  /// SMTP auth method to use
+  /// (if not explicitly set, defaults to "PLAIN")
+  String authMethod;
+
+  /// LocalName is optional domain name used for the EHLO/HELO exchange
+  /// (if not explicitly set, defaults to "localhost").
+  ///
+  /// This is required only by some SMTP servers, such as Gmail SMTP-relay.
+  String localName;
+
+  bool get _hasAuth => username != '' || password != '';
+
+  @override
+  Future<void> deliver(Message m) async {
+    final dox.Message message = await _toDox(m, generateText: true);
+    final dox.MimeBuilder mime = await _mimeBuilder(message);
+    if (tls) return _send(message, mime, dox.SmtpEncryption.tls);
+
+    // STARTTLS is used when the server has it, like in Go
+    try {
+      await _send(message, mime, dox.SmtpEncryption.starttls);
+    } on dox.MailException catch (e) {
+      // this comes before the login, so nothing was sent
+      if (!e.message.endsWith('does not support STARTTLS')) rethrow;
+      // without TLS the password may only go to this computer
+      if (_hasAuth && !const <String>['localhost', '127.0.0.1', '::1'].contains(host)) {
+        throw const MessageException('unencrypted connection');
+      }
+      await _send(message, mime, dox.SmtpEncryption.none);
+    }
+  }
+
+  Future<void> _send(dox.Message message, dox.MimeBuilder mime, dox.SmtpEncryption encryption) => dox.SmtpTransport(
+    host: host,
+    port: port,
+    username: _hasAuth ? username : null,
+    password: _hasAuth ? password : null,
+    encryption: encryption,
+    auth: authMethod == smtpAuthLogin ? dox.SmtpAuth.login : dox.SmtpAuth.plain,
+    localDomain: localName == '' ? 'localhost' : localName.replaceAll(RegExp('[\r\n]'), ''),
+    mime: mime,
+  ).send(message);
+}
+
+/// Sendmail defines a mail client that sends emails via the "sendmail" *nix command.
+///
+/// This client is usually recommended only for development and testing.
+class Sendmail extends HookedMailer {
+  @override
+  Future<void> deliver(Message m) async {
+    final String path = await _findSendmailPath();
+    final dox.Message message = await _toDox(m, generateText: false);
+    await dox.SendmailTransport(
+      path: path,
+      mode: dox.SendmailMode.pipe,
+      mime: await _mimeBuilder(message, includeBcc: true),
+    ).send(message);
+  }
+}
+
+Future<String> _findSendmailPath() async {
+  final List<String> options = <String>[
+    '/usr/sbin/sendmail',
+    '/usr/bin/sendmail',
+    for (final String dir in (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':'))
+      if (p.isAbsolute(dir)) p.join(dir, 'sendmail'),
+  ];
+  for (final String path in options) {
+    final FileStat info = await FileStat.stat(path);
+    // it must be executable
+    if (info.type == FileSystemEntityType.file && info.mode & 0x49 != 0) return path;
+  }
+  throw const MessageException('failed to locate a sendmail executable path');
+}

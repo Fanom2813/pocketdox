@@ -34,8 +34,8 @@ Everything else is meant to behave the same. Each point below was found by compa
 
 ## Scripts
 
-New features are in [hooks.md](hooks.md), [websockets.md](websockets.md), [scheduler.md](scheduler.md) and
-[logging.md](logging.md). These parts of PocketBase are different:
+New features are in [hooks.md](hooks.md), [websockets.md](websockets.md), [scheduler.md](scheduler.md),
+[mail.md](mail.md) and [logging.md](logging.md). These parts of PocketBase are different:
 
 - A changed hook file is loaded without a restart, so `onBootstrap` and `onServe` do not run again.
 - `$app.reloadCachedCollections()` and `$app.reloadSettings()` inside of a transaction: the other threads reload after

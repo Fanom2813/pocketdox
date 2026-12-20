@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dox_core/dox_core.dart' show RequestFile;
+import 'package:dox_mailer/dox_mailer.dart' as dox;
 
 import 'package:pocketdox/app/http/middleware/auth.middleware.dart' as apis;
 import 'package:pocketdox/app/http/middleware/default.middleware.dart' as apis;
@@ -614,6 +615,9 @@ final List<HostType<Object>> _types = <HostType<Object>>[
       'headers': ((m) => m.headers, (m, a) => m.headers = stringMap(a.map(0))),
       'attachments': ((m) => m.attachments, (m, a) => m.attachments = _attachments(a)),
       'inlineAttachments': ((m) => m.inlineAttachments, (m, a) => m.inlineAttachments = _attachments(a)),
+      'replyTo': ((m) => m.replyTo.map(_addressJson).toList(), (m, a) => m.replyTo = _addresses(a)),
+      'tags': ((m) => m.tags, (m, a) => m.tags = a.strings(0)),
+      'metadata': ((m) => m.metadata, (m, a) => m.metadata = stringMap(a.map(0))),
     },
   ),
   HostType<mailer.Mailer>('Mailer', methods: {'send': (m, a) => m.send(a.of<mailer.Message>(0))}),
@@ -997,7 +1001,77 @@ final Map<String, FutureOr<Object?> Function(Args a)> _mails = {
   r'$mails.sendRecordChangeEmail': (a) => mails.sendRecordChangeEmail(a.of<BaseApp>(0), a.of<Record>(1), a.str(2)),
   r'$mails.sendRecordOTP': (a) => mails.sendRecordOTP(a.of<BaseApp>(0), a.of<Record>(1), a.str(2), a.str(3)),
   r'$mails.sendRecordAuthAlert': (a) => mails.sendRecordAuthAlert(a.of<BaseApp>(0), a.of<Record>(1), a.str(2)),
+  r'$mails.transport': (a) => _ScriptMailer(a.str(0), a.map(1)),
 };
+
+/// A mailer with a transport of Dox. A script can not close it, so every mail has its own.
+class _ScriptMailer extends mailer.HookedMailer {
+  _ScriptMailer(this._name, this._options) {
+    unawaited(_transport().close()); // (an unknown name or a missing option fails here)
+  }
+
+  final String _name;
+  final Map<String, Object?> _options;
+
+  @override
+  Future<void> deliver(mailer.Message m) async {
+    final dox.Transport transport = _transport();
+    try {
+      await mailer.DoxMailer(transport).deliver(m);
+    } finally {
+      await transport.close();
+    }
+  }
+
+  String? _text(String key) => _options[key] == null ? null : toStringValue(_options[key]);
+
+  String _required(String key) => switch (_text(key)) {
+    null || '' => throw AppError('the "$_name" mail transport needs the option "$key"'),
+    final String v => v,
+  };
+
+  dox.Transport _transport() {
+    final Uri? endpoint = _name == 'azure' || _text('endpoint') == null ? null : Uri.parse(_text('endpoint')!);
+    return switch (_name) {
+      'smtp' => dox.SmtpTransport(
+        host: _required('host'),
+        port: _options['port'] == null ? null : toInt(_options['port']),
+        username: _text('username'),
+        password: _text('password'),
+        encryption: dox.SmtpEncryption.values.byName(_text('encryption') ?? 'starttls'),
+        auth: _text('auth') == null ? null : dox.SmtpAuth.values.byName(_text('auth')!),
+        localDomain: _text('localDomain') ?? 'localhost',
+      ),
+      'ses' => dox.SesV2Transport(
+        key: _required('key'),
+        secret: _required('secret'),
+        sessionToken: _text('sessionToken'),
+        region: _text('region') ?? 'us-east-1',
+        configurationSet: _text('configurationSet'),
+        endpoint: endpoint,
+      ),
+      'resend' => dox.ResendTransport(apiKey: _required('apiKey'), endpoint: endpoint),
+      'mailgun' => dox.MailgunTransport(
+        apiKey: _required('apiKey'),
+        domain: _required('domain'),
+        region: dox.MailgunRegion.values.byName(_text('region') ?? 'us'),
+        endpoint: endpoint,
+      ),
+      'postmark' => dox.PostmarkTransport(
+        serverToken: _required('serverToken'),
+        messageStream: _text('messageStream'),
+        endpoint: endpoint,
+      ),
+      'azure' => dox.AzureTransport(endpoint: _required('endpoint'), accessKey: _required('accessKey')),
+      'cloudflare' => dox.CloudflareTransport(
+        accountId: _required('accountId'),
+        apiToken: _required('apiToken'),
+        endpoint: endpoint,
+      ),
+      _ => throw AppError('unknown mail transport "$_name"'),
+    };
+  }
+}
 
 /// BindSecurity registers $security.* namespaced object with common security related helpers.
 ///

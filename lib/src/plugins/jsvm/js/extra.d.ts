@@ -91,6 +91,37 @@ declare namespace core {
   }
 }
 
+declare namespace mailer {
+  interface Message {
+    /** For the answers. */
+    replyTo: Array<mail.Address>
+    /** For the reports of Resend, Mailgun and Postmark. */
+    tags: string[]
+    /** For the reports of SES, Resend, Mailgun and Postmark. */
+    metadata: Record<string, string>
+  }
+}
+
+declare namespace $mails {
+  /**
+   * A mailer that sends with a mail service, through the transports of Dox.
+   *
+   * ```js
+   * onMailerSend((e) => {
+   *     e.mailer = $mails.transport("resend", { apiKey: $os.getenv("RESEND_API_KEY") })
+   *     return e.next()
+   * })
+   * ```
+   */
+  function transport(name: "resend", options: { apiKey: string, endpoint?: string }): mailer.Mailer
+  function transport(name: "ses", options: { key: string, secret: string, sessionToken?: string, region?: string, configurationSet?: string, endpoint?: string }): mailer.Mailer
+  function transport(name: "mailgun", options: { apiKey: string, domain: string, region?: "us" | "eu", endpoint?: string }): mailer.Mailer
+  function transport(name: "postmark", options: { serverToken: string, messageStream?: string, endpoint?: string }): mailer.Mailer
+  function transport(name: "azure", options: { endpoint: string, accessKey: string }): mailer.Mailer
+  function transport(name: "cloudflare", options: { accountId: string, apiToken: string, endpoint?: string }): mailer.Mailer
+  function transport(name: "smtp", options: { host: string, port?: number, username?: string, password?: string, encryption?: "none" | "starttls" | "tls", auth?: "plain" | "login" | "xoauth2", localDomain?: string }): mailer.Mailer
+}
+
 declare namespace cron {
   interface Cron {
     /** Adds a task of the Dox scheduler: `$app.cron().call("report", () => {...}).weekdays().dailyAt("08:00")`. */
