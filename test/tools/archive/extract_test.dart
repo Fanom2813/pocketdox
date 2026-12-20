@@ -1,6 +1,7 @@
 // Ported from: tools/archive/extract_test.go
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:pocketdox/src/tools/archive/create.dart';
 import 'package:pocketdox/src/tools/archive/extract.dart';
@@ -59,5 +60,38 @@ void main() {
     for (final String expected in expectedFiles) {
       expect(availableFiles.contains(expected), isTrue, reason: 'Missing file "$expected" in \n$availableFiles');
     }
+  });
+
+  test('the content of a link is not read', () async {
+    final Directory tmp = await Directory.systemTemp.createTemp('pb_zip_extract_link');
+    addTearDown(() => tmp.delete(recursive: true));
+    final ArchiveFile link = ArchiveFile.string('link', 'x' * 1000)..mode = 0xA1FF;
+    final ArchiveFile file = ArchiveFile.string('ok', 'ok')..mode = 0x8180;
+    final List<int> zip = ZipEncoder().encodeBytes(Archive()..add(link)..add(file));
+    // with broken content, reading the link would fail
+    final int content = 30 + 'link'.length;
+    zip.fillRange(content, content + 5, 0xFF);
+    await File('${tmp.path}/a.zip').writeAsBytes(zip);
+
+    await extract('${tmp.path}/a.zip', '${tmp.path}/out');
+    expect(await Directory('${tmp.path}/out').list().map((FileSystemEntity e) => p.basename(e.path)).toList(), <String>['ok']);
+    expect(await File('${tmp.path}/out/ok').readAsString(), 'ok');
+  });
+
+  test('broken zips', () async {
+    final Directory tmp = await Directory.systemTemp.createTemp('pb_zip_extract_broken');
+    addTearDown(() => tmp.delete(recursive: true));
+    final List<int> zip = ZipEncoder().encodeBytes(Archive()..add(ArchiveFile.string('a', 'hello')..compression = CompressionType.none));
+    final List<int> outside = ZipEncoder().encodeBytes(Archive()..add(ArchiveFile.string('../evil', 'x')));
+    for (final (String name, List<int> bytes) in <(String, List<int>)>[
+      ('checksum', zip.toList()..[31] = 0x21),
+      ('cut', zip.sublist(0, 40)),
+      ('not a zip', <int>[1, 2, 3]),
+      ('outside', outside),
+    ]) {
+      await File('${tmp.path}/a.zip').writeAsBytes(bytes);
+      await expectLater(extract('${tmp.path}/a.zip', '${tmp.path}/out'), throwsA(anything), reason: name);
+    }
+    expect(await File('${tmp.path}/evil').exists(), isFalse);
   });
 }

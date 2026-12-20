@@ -29,7 +29,7 @@ void splitLoggers() {
 // (the data is in one field, because Dox drops the keys that it has itself, eg. the status of a request)
 // The terminal and log services are not the Dashboard: a URL can have the token of a file or a login, and characters
 // that control the terminal.
-final RegExp _secret = RegExp(r'([?&](?:token|code|state|password|secret|api_?key)=)[^&#\s]*|([?&]options=).*', caseSensitive: false);
+final RegExp _secret = RegExp(r'([?&](?:token|code|state|password|secret|api_?key)=)[^&#\s]*|([?&]options=)[\s\S]*', caseSensitive: false);
 final RegExp _secretKey = RegExp('password|secret|token|authorization|cookie|api[-_]?key', caseSensitive: false);
 final RegExp _control = RegExp(r'[\x00-\x1F\x7F-\x9F]');
 

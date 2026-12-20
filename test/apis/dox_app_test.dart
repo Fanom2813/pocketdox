@@ -234,7 +234,7 @@ void main() {
       'request',
       <String, Object?>{
         'headers': <String, Object?>{'Authorization': 's3cret'},
-        'subscriptions': <String>['demo/*?options={"query": {"a": "s3cret"}}'],
+        'subscriptions': <String>['demo/*?options={"query":\n {"a": "s3cret"}}'],
       },
     ]);
     expect('${events.last.data}', allOf(contains('REDACTED'), contains('demo/*?options='), isNot(contains('s3cret'))));

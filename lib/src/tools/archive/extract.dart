@@ -31,7 +31,13 @@ void _extract(String src, String dest, int worker, int workers) {
   try {
     // normalize dest path to check later for Zip Slip
     final String root = p.normalize(p.absolute(dest));
-    final Archive files = ZipDecoder().decodeStream(zip, verify: true);
+    // (not with ZipDecoder, which reads the content of all links into the memory)
+    final ZipDirectory zipDir = ZipDirectory()..read(zip, verify: true);
+    if (zipDir.filePosition < 0) throw const MessageException('zip: not a valid zip file');
+    // the last one of a name wins
+    final List<ZipFileHeader> files = <String, ZipFileHeader>{
+      for (final ZipFileHeader f in zipDir.fileHeaders) p.normalize(f.filename): f,
+    }.values.toList();
     for (int i = worker; i < files.length; i += workers) {
       _extractFile(files[i], root);
     }
@@ -42,25 +48,29 @@ void _extract(String src, String dest, int worker, int workers) {
 
 /// extractFile extracts the provided entry into "root/name" path,
 /// creating all the necessary path directories.
-void _extractFile(ArchiveFile entry, String root) {
-  final String path = p.normalize('$root/${entry.name}');
+void _extractFile(ZipFileHeader entry, String root) {
+  final String path = p.normalize('$root/${entry.filename}');
 
   // check for Zip Slip
   if (!p.isWithin(root, path)) throw MessageException('invalid file path: $path');
 
   // allow only dirs or regular files
-  final int type = entry.mode & 0xF000;
-  if (entry.isDirectory) {
+  final int mode = entry.externalFileAttributes >> 16;
+  final int type = mode & 0xF000;
+  if (entry.filename.endsWith('/') || type == 0x4000) {
     Directory(path).createSync(recursive: true);
   } else if (type == 0x8000 || type == 0) {
     // ensure that the file path directories are created
     Directory(p.dirname(path)).createSync(recursive: true);
 
     // (the default buffer is 1 MB for each file, which takes longer than to write a small one)
-    final OutputFileStream f = OutputFileStream(path, bufferSize: entry.size.clamp(1, 256 << 10));
+    final OutputFileStream f = OutputFileStream(path, bufferSize: entry.uncompressedSize.clamp(1, 256 << 10));
     try {
-      _setFileMode(path, entry.mode);
-      entry.writeContent(f);
+      if (mode != 0) _setFileMode(path, mode);
+      entry.file!
+        ..verify = true
+        ..throwOnError = true
+        ..decompress(f);
     } finally {
       f.closeSync();
     }
