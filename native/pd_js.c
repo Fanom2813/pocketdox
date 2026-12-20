@@ -1018,6 +1018,9 @@ static JSValue pd_send(JSContext *ctx, PdJs *p, PdTask *t, int32_t op, bool wrap
 // __host(op: int, arg: any, bytes?: Uint8Array | ArrayBuffer).
 static JSValue pd_host(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
+  // the encoder can run script code (toJSON, getters): it must not write the buffers it is reading into,
+  // nor wait while the other tasks run
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
   PdTask *t = p->current;
   (void)self;
   if (!t) return JS_ThrowInternalError(ctx, "host call outside of a task");
@@ -1045,6 +1048,7 @@ static JSValue pd_host(JSContext *ctx, JSValueConst self, int argc, JSValueConst
 // __defer(target, method, args, id) keeps a call that needs no answer. It gives the size of the calls that wait.
 static JSValue pd_defer(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
   PdBuf *b = &p->ops;
   size_t mark = b->len;
   int64_t target, id;
@@ -1082,6 +1086,7 @@ static void pd_take_ops(PdJs *p, PdBuf *out) {
 // __prep(target, method, args) writes the message of a call: [target, method, args, deferred calls].
 static JSValue pd_prep(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
   PdBuf *b = &p->out;
   int64_t target;
   (void)self, (void)argc;
@@ -1108,6 +1113,7 @@ static JSValue pd_prep(JSContext *ctx, JSValueConst self, int argc, JSValueConst
 // __send(op) gives the message of __prep to Dart and returns the answer.
 static JSValue pd_send_fn(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
   PdTask *t = p->current;
   int32_t op;
   (void)self, (void)argc;
@@ -1122,6 +1128,7 @@ static JSValue pd_send_fn(JSContext *ctx, JSValueConst self, int argc, JSValueCo
 // __flush(op) sends the deferred calls, if there are some.
 static JSValue pd_flush(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
   PdTask *t = p->current;
   int32_t op;
   (void)self, (void)argc;

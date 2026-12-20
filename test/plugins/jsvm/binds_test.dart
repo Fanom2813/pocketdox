@@ -590,6 +590,17 @@ void main() {
     expect(m2.email(), 'test@example.com');
   });
 
+  // Dart only: a getter that calls the host while its object is sent to Dart is refused, so it can not break
+  // the message that is being written.
+  test('a host call while a value is sent', () async {
+    final JsApp js = await testJsApp();
+    await expectLater(
+      () async => js.run(r'({ get x() { return $app.settings().meta.appName } })'),
+      throwsA(predicate((Object e) => '$e'.contains('while a value is being sent'))),
+    );
+    expect(await js.run('1 + 1'), 2);
+  });
+
   // Dart only: after a set, a script reads the value that Dart has (normalized), and the other fields still match.
   test('a record after set', () async {
     final JsApp js = await testJsApp();
