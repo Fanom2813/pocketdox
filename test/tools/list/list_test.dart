@@ -54,7 +54,7 @@ void main() {
     for (int i = 0; i < scenarios.length; i++) {
       final (String item, List<String> list, bool expected) = scenarios[i];
       test('${i}_$item', () {
-        expect(existInSlice<String>(item, list), expected);
+        expect(list.contains(item), expected);
       });
     }
   });
@@ -72,7 +72,7 @@ void main() {
     for (int i = 0; i < scenarios.length; i++) {
       final (int item, List<int> list, bool expected) = scenarios[i];
       test('${i}_$item', () {
-        expect(existInSlice<int>(item, list), expected);
+        expect(list.contains(item), expected);
       });
     }
   });

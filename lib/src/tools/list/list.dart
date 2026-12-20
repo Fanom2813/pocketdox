@@ -23,9 +23,6 @@ List<T> subtractSlice<T>(List<T> base, List<T> subtract) {
   ];
 }
 
-/// Checks whether an element exists in a list of the same type.
-bool existInSlice<T>(T item, List<T> list) => list.contains(item);
-
 /// Checks whether a string exists in a list either by direct match, or by a
 /// regular expression (eg. `^\w+$`).
 ///
