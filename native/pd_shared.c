@@ -34,6 +34,63 @@ static int64_t counters[COUNTERS];
 PD_API int64_t *pd_counter(int32_t slot) { return slot >= 0 && slot < COUNTERS ? &counters[slot] : NULL; }
 PD_API int64_t pd_counter_add(int32_t slot, int64_t v) { return ATOMIC_ADD(&counters[slot], v); }
 
+
+// A gate for each database file: the isolates of the process take turns to write. A writer that finds the gate
+// closed waits here for a short time, which costs a few microseconds, where SQLite's own busy wait or a Dart timer
+// would sleep for a millisecond or more while the CPU is idle. The gate belongs to no thread (an isolate can change
+// thread between two events), and a transaction keeps it across awaits.
+#define GATES 16
+static bool gate_taken[GATES];
+#ifdef _WIN32
+static CONDITION_VARIABLE gate_cv = CONDITION_VARIABLE_INIT;
+static uint64_t now_us(void) { return GetTickCount64() * 1000ULL; }
+PD_API int32_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
+  slot &= GATES - 1;
+  AcquireSRWLockExclusive(&lock);
+  uint64_t end = now_us() + (uint64_t)wait_us;
+  while (gate_taken[slot]) {
+    uint64_t n = now_us();
+    if (n >= end && wait_us >= 0) { ReleaseSRWLockExclusive(&lock); return 0; }
+    SleepConditionVariableSRW(&gate_cv, &lock, wait_us > 0 ? 1 : 0, 0);
+    if (wait_us == 0) { ReleaseSRWLockExclusive(&lock); return 0; }
+  }
+  gate_taken[slot] = true;
+  ReleaseSRWLockExclusive(&lock);
+  return 1;
+}
+PD_API void pd_gate_release(int32_t slot) {
+  AcquireSRWLockExclusive(&lock);
+  gate_taken[slot & (GATES - 1)] = false;
+  ReleaseSRWLockExclusive(&lock);
+  WakeAllConditionVariable(&gate_cv);
+}
+#else
+static pthread_mutex_t gate_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t gate_cv = PTHREAD_COND_INITIALIZER;
+PD_API int32_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
+  slot &= GATES - 1;
+  pthread_mutex_lock(&gate_lock);
+  if (gate_taken[slot] && wait_us > 0) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    int64_t ns = (int64_t)t.tv_nsec + wait_us * 1000;
+    t.tv_sec += ns / 1000000000;
+    t.tv_nsec = ns % 1000000000;
+    while (gate_taken[slot] && pthread_cond_timedwait(&gate_cv, &gate_lock, &t) == 0) {}
+  }
+  int ok = !gate_taken[slot];
+  if (ok) gate_taken[slot] = true;
+  pthread_mutex_unlock(&gate_lock);
+  return ok;
+}
+PD_API void pd_gate_release(int32_t slot) {
+  pthread_mutex_lock(&gate_lock);
+  gate_taken[slot & (GATES - 1)] = false;
+  pthread_cond_signal(&gate_cv);
+  pthread_mutex_unlock(&gate_lock);
+}
+#endif
+
 typedef struct Entry {
   struct Entry *next;
   uint64_t hash;

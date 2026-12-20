@@ -72,6 +72,11 @@ external Pointer<Int64> counterAt(int slot);
 @Native<Int64 Function(Int32, Int64)>(symbol: 'pd_counter_add', isLeaf: true)
 external int counterAdd(int slot, int value);
 
+@Native<Int32 Function(Int32, Int64)>(symbol: 'pd_gate_acquire')
+external int gateAcquire(int slot, int waitMicros);
+@Native<Void Function(Int32)>(symbol: 'pd_gate_release', isLeaf: true)
+external void gateRelease(int slot);
+
 @Native<Void Function(Pointer<Void>)>(symbol: 'pd_free', isLeaf: true)
 external void pdFree(Pointer<Void> p);
 @Native<Pointer<Uint8> Function(Pointer<Utf8>, Int64, Pointer<Int64>)>(

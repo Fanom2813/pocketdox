@@ -277,7 +277,32 @@ FutureOr<QueryRows> queryWhenFree(DbExecutor db, String sql, List<Object?> param
 
 /// The write connection of this isolate.
 class WriteDb implements DbExecutor {
-  WriteDb(this._conn, this._reader, {this.lockTimeout = const Duration(seconds: 30)});
+  WriteDb(this._conn, this._reader, {this.lockTimeout = const Duration(seconds: 30)}) : _gate = _gateOf(_conn.path);
+
+  /// The gate (see pd_gate_acquire) of the file: the isolates write one at a time, without a sleep in between.
+  final int _gate;
+
+  static int _gateOf(String path) {
+    int h = 0x811c9dc5;
+    for (final int c in path.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+    }
+    return h & 15;
+  }
+
+  /// Takes the gate: a short wait of the thread, then a wait of the event loop.
+  FutureOr<void> _enter() {
+    if (gateAcquire(_gate, 1000) == 1) return null;
+    return _enterLater();
+  }
+
+  Future<void> _enterLater() async {
+    final Stopwatch w = Stopwatch()..start();
+    while (gateAcquire(_gate, 1000) != 1) {
+      if (w.elapsed >= lockTimeout) throw DbError.locked();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
 
   final DbConnection _conn;
   final DbConnection _reader;
@@ -311,10 +336,14 @@ class WriteDb implements DbExecutor {
   /// Runs [op] alone on the write connection. The result is synchronous when nobody is in the way.
   FutureOr<T> run<T>(T Function(DbExecutor db) op) {
     if (_busy) return _runLater(op, true);
-    try {
-      return op(_conn);
-    } catch (e) {
-      if (!isLockError(e)) rethrow;
+    if (gateAcquire(_gate, 1000) == 1) {
+      try {
+        return op(_conn);
+      } catch (e) {
+        if (!isLockError(e)) rethrow;
+      } finally {
+        gateRelease(_gate);
+      }
     }
     _busy = true;
     return _runLater(op, false);
@@ -323,7 +352,12 @@ class WriteDb implements DbExecutor {
   Future<T> _runLater<T>(T Function(DbExecutor db) op, bool inLine) async {
     if (inLine) await _wait();
     try {
-      return await _retry(() => op(_conn));
+      await _enter();
+      try {
+        return await _retry(() => op(_conn));
+      } finally {
+        gateRelease(_gate);
+      }
     } finally {
       _release();
     }
@@ -349,7 +383,10 @@ class WriteDb implements DbExecutor {
     } else {
       _busy = true;
     }
+    bool entered = false;
     try {
+      await _enter();
+      entered = true;
       await _retry(() => _conn.execute('BEGIN IMMEDIATE', const <Object?>[]));
       final _Tx tx = _Tx(_conn);
       final T result;
@@ -369,6 +406,7 @@ class WriteDb implements DbExecutor {
       }
       return result;
     } finally {
+      if (entered) gateRelease(_gate);
       _release();
     }
   }
