@@ -8,7 +8,6 @@ import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/field_file.dart';
 import 'package:pocketdox/src/core/field_json.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/src/tools/router/unmarshal_request_data.dart';
 import 'package:test/test.dart';

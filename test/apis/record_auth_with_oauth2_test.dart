@@ -3,16 +3,12 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:pocketdox/src/core/collection_model_auth_options.dart';
-import 'package:pocketdox/src/core/event_request.dart';
-import 'package:pocketdox/src/core/external_auth_model.dart';
 import 'package:pocketdox/src/core/record_model_auth.dart';
 import 'package:pocketdox/src/tools/auth/auth.dart';
 import 'package:pocketdox/src/tools/auth/base_provider.dart';

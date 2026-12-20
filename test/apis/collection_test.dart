@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'dart:io';
 
 import 'package:test/test.dart';

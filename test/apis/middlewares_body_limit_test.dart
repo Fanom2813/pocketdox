@@ -13,7 +13,6 @@ import 'dart:convert';
 
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:test/test.dart';

@@ -7,7 +7,6 @@ import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
 import 'events.dart';
 import 'record_model.dart';
-import 'record_model_auth.dart';
 import 'record_ref.dart';
 
 const String collectionNameExternalAuths = '_externalAuths';

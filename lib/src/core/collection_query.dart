@@ -2,16 +2,10 @@
 import '../tools/dbx/dbx.dart';
 import '../tools/types/types.dart';
 import 'base.dart';
-import 'collection_model.dart';
-import 'db.dart';
-import 'db_table.dart';
-import 'db_tx.dart';
 import 'errors.dart';
 import 'field.dart';
 import 'field_relation.dart';
 import 'record_model.dart';
-import 'record_query.dart';
-import 'view.dart';
 
 /// The collections of one isolate, with fast lookups.
 class CollectionsCache {

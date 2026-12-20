@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../core/base.dart';
-import '../core/collection_model_auth_options.dart';
 import '../core/errors.dart';
 import '../core/record_model_superusers.dart';
 import '../core/settings_model.dart';

@@ -10,7 +10,6 @@ import 'package:pocketdox/src/core/collection_model.dart';
 import 'package:pocketdox/src/core/collection_query.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model.dart';
-import 'package:pocketdox/src/core/record_model_auth.dart';
 import 'package:pocketdox/src/core/record_query.dart';
 import 'package:pocketdox/src/forms/record_upsert.dart';
 import 'package:pocketdox/src/tools/filesystem/file.dart' as filesystem;

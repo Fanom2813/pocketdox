@@ -4,7 +4,6 @@ import 'dart:async';
 import '../tools/types/types.dart';
 import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
-import 'collection_model.dart';
 import 'field.dart';
 import 'record_model.dart';
 import 'validators/validators.dart' as validators;

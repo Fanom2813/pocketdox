@@ -4,7 +4,6 @@ import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'dart:async';
 

@@ -5,7 +5,6 @@ import '../tools/cast.dart';
 import '../tools/validation/is.dart' as is_;
 import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
-import 'collection_model.dart';
 import 'field.dart';
 import 'json_load.dart';
 import 'record_model.dart';

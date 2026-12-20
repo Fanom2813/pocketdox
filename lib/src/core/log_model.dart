@@ -4,7 +4,6 @@ import 'dart:convert';
 import '../tools/cast.dart';
 import '../tools/types/types.dart';
 import 'base.dart';
-import 'db.dart';
 import 'db_model.dart';
 
 const String logsTableName = '_logs';

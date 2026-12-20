@@ -5,12 +5,8 @@ import '../tools/dbutils/dbutils.dart';
 import '../tools/security/security.dart';
 import '../tools/validation/validation.dart' show ValidationError, ValidationErrors;
 import 'base.dart';
-import 'collection_model.dart';
-import 'db_table.dart';
-import 'db_tx.dart';
 import 'errors.dart';
 import 'field.dart';
-import 'view.dart';
 
 extension AppTableSync on BaseApp {
   /// SyncRecordTableSchema compares the two provided collections

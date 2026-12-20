@@ -3,7 +3,6 @@
 import 'dart:convert';
 
 import 'package:pocketdox/src/core/base.dart';
-import 'package:pocketdox/src/core/collection_model_auth_options.dart';
 import 'package:test/test.dart';
 
 void main() {

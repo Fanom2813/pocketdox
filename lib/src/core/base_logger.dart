@@ -9,14 +9,10 @@ import '../tools/hook/hook.dart';
 import '../tools/logger/logger.dart' as log;
 import '../tools/types/types.dart';
 import 'base.dart';
-import 'db.dart';
 import 'db_connect.dart';
-import 'db_table.dart';
-import 'db_tx.dart';
 import 'events.dart';
 import 'log_model.dart';
 import 'log_printer.dart';
-import 'log_query.dart';
 
 /// getLoggerMinLevel returns the logger min level based on the
 /// app configurations (dev mode, settings, etc.).

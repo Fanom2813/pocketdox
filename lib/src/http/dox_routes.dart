@@ -26,7 +26,6 @@ import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
 import 'package:pocketdox/src/core/record_tokens.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/router/router.dart' hide Route, Router, RouterGroup;
 import 'package:pocketdox/src/tools/router/router.dart' as pb show Router;
 

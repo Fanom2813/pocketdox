@@ -9,8 +9,6 @@ import 'package:path/path.dart' as p;
 
 import '../../cmd/command.dart';
 import '../../core/base.dart';
-import '../../core/collection_model.dart';
-import '../../core/collection_query.dart';
 import '../../core/errors.dart';
 import '../../core/events.dart';
 import '../../core/migrations_list.dart';

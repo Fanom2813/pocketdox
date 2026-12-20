@@ -5,7 +5,6 @@ import 'base.dart';
 import 'errors.dart';
 import 'events.dart';
 import 'record_model.dart';
-import 'record_model_auth.dart';
 import 'record_ref.dart';
 
 const String collectionNameOTPs = '_otps';

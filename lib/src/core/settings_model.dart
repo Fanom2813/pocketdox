@@ -11,13 +11,11 @@ import '../tools/types/types.dart';
 import '../tools/validation/is.dart' as is_;
 import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
-import 'db.dart';
 import 'db_model.dart';
 import 'errors.dart';
 import 'events.dart';
 import 'field.dart' show maxSafeJSONInt;
 import 'json_load.dart';
-import 'settings_query.dart';
 import 'validators/validators.dart' as validators;
 
 const String paramsTable = '_params';

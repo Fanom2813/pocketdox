@@ -3,7 +3,6 @@ import '../tools/cast.dart';
 import '../tools/dbx/dbx.dart';
 import '../tools/types/types.dart';
 import 'base.dart';
-import 'db.dart';
 import 'log_model.dart';
 
 /// LogsStatsItem defines the total number of logs for a specific time period.

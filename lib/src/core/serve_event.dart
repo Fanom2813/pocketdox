@@ -7,7 +7,6 @@ import 'dart:async';
 import 'package:pocketdox/src/serve.dart' show ServeConfig;
 import '../tools/router/router.dart';
 import 'base.dart';
-import 'event_request.dart';
 import 'events.dart';
 import 'record_model.dart';
 

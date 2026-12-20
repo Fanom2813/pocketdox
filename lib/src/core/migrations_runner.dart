@@ -7,8 +7,6 @@ import '../tools/color.dart';
 import '../tools/dbx/dbx.dart';
 import '../tools/osutils/osutils.dart';
 import 'base.dart';
-import 'db.dart';
-import 'db_tx.dart';
 import 'errors.dart';
 import 'migrations_list.dart';
 

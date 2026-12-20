@@ -5,7 +5,6 @@ import '../tools/mailer/mailer.dart' as mailer;
 import 'base.dart';
 import 'errors.dart';
 import 'record_model.dart';
-import 'record_model_auth.dart';
 import 'record_model_superusers.dart';
 
 // Escapes the same characters as Go's html/template does in a text.

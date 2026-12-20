@@ -6,8 +6,6 @@ import '../tools/inflector/inflector.dart';
 import '../tools/search/search.dart';
 import '../tools/security/security.dart';
 import 'base.dart';
-import 'collection_model.dart';
-import 'collection_query.dart';
 import 'errors.dart';
 import 'event_request.dart';
 import 'field.dart';

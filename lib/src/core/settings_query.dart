@@ -7,7 +7,6 @@ import '../tools/osutils/env.dart';
 import '../tools/security/security.dart';
 import '../tools/types/types.dart';
 import 'base.dart';
-import 'db.dart';
 import 'db_model.dart';
 import 'errors.dart';
 import 'events.dart';

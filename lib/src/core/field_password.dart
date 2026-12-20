@@ -10,7 +10,6 @@ import 'package:dox_core/dox_core.dart' show Hash;
 import '../tools/cast.dart';
 import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
-import 'collection_model.dart';
 import 'errors.dart';
 import 'field.dart';
 import 'field_text.dart';

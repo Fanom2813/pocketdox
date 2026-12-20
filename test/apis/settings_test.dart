@@ -3,7 +3,6 @@
 import 'package:dox_core/testing.dart' show TestResponse;
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
-import 'package:pocketdox/src/core/serve_event.dart';
 import 'dart:convert';
 
 import 'package:test/test.dart';

@@ -3,7 +3,6 @@ import '../tools/security/security.dart';
 import 'collection_model.dart';
 import 'errors.dart';
 import 'record_model.dart';
-import 'record_model_auth.dart';
 
 /// Supported record token types
 const String tokenTypeAuth = 'auth';

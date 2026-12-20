@@ -6,7 +6,6 @@ import 'dart:math' as math;
 import '../tools/list/list.dart';
 import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
-import 'collection_model.dart';
 import 'field.dart';
 import 'json_load.dart';
 import 'record_model.dart';
