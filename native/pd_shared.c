@@ -39,57 +39,82 @@ PD_API int64_t pd_counter_add(int32_t slot, int64_t v) { return ATOMIC_ADD(&coun
 // closed waits here for a short time, which costs a few microseconds, where SQLite's own busy wait or a Dart timer
 // would sleep for a millisecond or more while the CPU is idle. The gate belongs to no thread (an isolate can change
 // thread between two events), and a transaction keeps it across awaits.
-#define GATES 16
-static bool gate_taken[GATES];
+#define GATES 64
+// a gate held longer than this is taken over: its holder may be gone (an isolate that ended inside a transaction).
+// The gate only saves the sleeps, SQLite's own lock still keeps the writes apart.
+#define GATE_STEAL_US 1000000
+static int64_t gate_file[GATES]; // the hash of the path of each slot, 0 when free
+static int64_t gate_token[GATES]; // 0 when open
+static uint64_t gate_since[GATES];
+static int64_t gate_next = 1;
 #ifdef _WIN32
 static CONDITION_VARIABLE gate_cv = CONDITION_VARIABLE_INIT;
-static uint64_t now_us(void) { return GetTickCount64() * 1000ULL; }
-PD_API int32_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
-  slot &= GATES - 1;
-  AcquireSRWLockExclusive(&lock);
-  uint64_t end = now_us() + (uint64_t)wait_us;
-  while (gate_taken[slot]) {
-    uint64_t n = now_us();
-    if (n >= end && wait_us >= 0) { ReleaseSRWLockExclusive(&lock); return 0; }
-    SleepConditionVariableSRW(&gate_cv, &lock, wait_us > 0 ? 1 : 0, 0);
-    if (wait_us == 0) { ReleaseSRWLockExclusive(&lock); return 0; }
-  }
-  gate_taken[slot] = true;
-  ReleaseSRWLockExclusive(&lock);
-  return 1;
-}
-PD_API void pd_gate_release(int32_t slot) {
-  AcquireSRWLockExclusive(&lock);
-  gate_taken[slot & (GATES - 1)] = false;
-  ReleaseSRWLockExclusive(&lock);
-  WakeAllConditionVariable(&gate_cv);
-}
+static uint64_t gate_now(void) { return GetTickCount64() * 1000ULL; }
+#define GATE_LOCK() AcquireSRWLockExclusive(&lock)
+#define GATE_UNLOCK() ReleaseSRWLockExclusive(&lock)
+#define GATE_WAKE() WakeAllConditionVariable(&gate_cv)
+static void gate_wait(uint64_t us) { SleepConditionVariableSRW(&gate_cv, &lock, (DWORD)(us / 1000 + 1), 0); }
 #else
 static pthread_mutex_t gate_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t gate_cv = PTHREAD_COND_INITIALIZER;
-PD_API int32_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
-  slot &= GATES - 1;
-  pthread_mutex_lock(&gate_lock);
-  if (gate_taken[slot] && wait_us > 0) {
-    struct timespec t;
-    clock_gettime(CLOCK_REALTIME, &t);
-    int64_t ns = (int64_t)t.tv_nsec + wait_us * 1000;
-    t.tv_sec += ns / 1000000000;
-    t.tv_nsec = ns % 1000000000;
-    while (gate_taken[slot] && pthread_cond_timedwait(&gate_cv, &gate_lock, &t) == 0) {}
-  }
-  int ok = !gate_taken[slot];
-  if (ok) gate_taken[slot] = true;
-  pthread_mutex_unlock(&gate_lock);
-  return ok;
+static uint64_t gate_now(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000ULL + (uint64_t)t.tv_nsec / 1000;
 }
-PD_API void pd_gate_release(int32_t slot) {
-  pthread_mutex_lock(&gate_lock);
-  gate_taken[slot & (GATES - 1)] = false;
-  pthread_cond_signal(&gate_cv);
-  pthread_mutex_unlock(&gate_lock);
+#define GATE_LOCK() pthread_mutex_lock(&gate_lock)
+#define GATE_UNLOCK() pthread_mutex_unlock(&gate_lock)
+#define GATE_WAKE() pthread_cond_broadcast(&gate_cv)
+static void gate_wait(uint64_t us) {
+  struct timespec t;
+  clock_gettime(CLOCK_REALTIME, &t);
+  int64_t ns = (int64_t)t.tv_nsec + (int64_t)us * 1000;
+  t.tv_sec += ns / 1000000000;
+  t.tv_nsec = ns % 1000000000;
+  pthread_cond_timedwait(&gate_cv, &gate_lock, &t);
 }
 #endif
+
+// The slot of a database file (by the hash of its path), or -1 when all slots are used.
+PD_API int32_t pd_gate_slot(int64_t file) {
+  if (file == 0) file = 1;
+  int32_t slot = -1;
+  GATE_LOCK();
+  for (int32_t i = 0; i < GATES; i++) {
+    if (gate_file[i] == file) { slot = i; break; }
+    if (gate_file[i] == 0) { gate_file[i] = file; slot = i; break; }
+  }
+  GATE_UNLOCK();
+  return slot;
+}
+
+// Takes the gate, waiting at most wait_us on this thread. Gives the token for pd_gate_release, or 0.
+PD_API int64_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
+  if (slot < 0 || slot >= GATES) return 0;
+  GATE_LOCK();
+  uint64_t now = gate_now(), end = now + (uint64_t)(wait_us > 0 ? wait_us : 0);
+  while (gate_token[slot] != 0 && now - gate_since[slot] < GATE_STEAL_US && now < end) {
+    gate_wait(end - now);
+    now = gate_now();
+  }
+  int64_t token = 0;
+  if (gate_token[slot] == 0 || now - gate_since[slot] >= GATE_STEAL_US) {
+    token = gate_token[slot] = gate_next++;
+    gate_since[slot] = now;
+  }
+  GATE_UNLOCK();
+  return token;
+}
+
+// Opens the gate, when token still holds it (a holder that was taken over changes nothing).
+PD_API void pd_gate_release(int32_t slot, int64_t token) {
+  if (slot < 0 || slot >= GATES) return;
+  GATE_LOCK();
+  bool mine = gate_token[slot] == token;
+  if (mine) gate_token[slot] = 0;
+  GATE_UNLOCK();
+  if (mine) GATE_WAKE();
+}
 
 typedef struct Entry {
   struct Entry *next;

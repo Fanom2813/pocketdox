@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:pocketdox/src/core/db_connect.dart';
+import 'package:pocketdox/src/native/bindings.dart' show gateAcquire, gateRelease, gateSlot;
 import 'package:pocketdox/src/tools/dbx/executor.dart' show DbExecutor;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
@@ -112,5 +113,32 @@ void main() {
     await tx;
     expect(await insert, 1);
     expect(write.query('SELECT v FROM t ORDER BY id', const <Object?>[]).length, 2);
+  });
+
+  test('the write gate of the isolates', () async {
+    final int a = gateSlot(0x1234567890abcdef), b = gateSlot(0x1234567890abcdee);
+    if (a < 0 || b < 0) {
+      // the other tests of this process have used all gates (their files then write without one)
+      markTestSkipped('all gates are used');
+      return;
+    }
+    expect(a, isNot(b), reason: 'two files have two gates');
+    expect(gateSlot(0x1234567890abcdef), a);
+
+    final int t = gateAcquire(a, 0);
+    expect(t, isNot(0));
+    expect(gateAcquire(a, 0), 0, reason: 'closed');
+    expect(gateAcquire(b, 0), isNot(0), reason: 'the other file is free');
+    gateRelease(a, t + 1000);
+    expect(gateAcquire(a, 0), 0, reason: 'only its token opens it');
+
+    // a holder that is gone (an isolate that ended in a transaction) is taken over after a second
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    final int t2 = gateAcquire(a, 0);
+    expect(t2, isNot(0));
+    gateRelease(a, t); // the old holder changes nothing
+    expect(gateAcquire(a, 0), 0);
+    gateRelease(a, t2);
+    expect(gateAcquire(a, 0), isNot(0));
   });
 }
