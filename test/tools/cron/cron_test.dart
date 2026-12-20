@@ -34,6 +34,19 @@ void main() {
     expect(c.interval, interval);
   });
 
+  // Dart only
+  test('the cache of the time zones has a limit', () {
+    final Timezone first = Timezone.load('Asia/Tokyo');
+    expect(Timezone.load('Asia/Tokyo'), same(first));
+    // other spellings of one file, like a request could send them
+    for (int i = 1; i <= 100; i++) {
+      Timezone.load('Asia/${'./' * i}Tokyo');
+    }
+    final Timezone again = Timezone.load('Asia/Tokyo');
+    expect(again, isNot(same(first)));
+    expect(again.offsetAt(DateTime.utc(2026)), 9 * 3600);
+  });
+
   test('CronSetTimezone', () {
     final Cron c = Cron();
 

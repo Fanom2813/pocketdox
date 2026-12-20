@@ -1,8 +1,8 @@
 // Ported from: tools/template/registry_test.go
 //
 // The Go test is internal (r.funcs, renderer.template). The Dart Registry keeps the
-// funcs private, so they are checked through the rendering. The file loaders are
-// async (loadFiles/loadFS), with loadFilesSync as the sync variant.
+// funcs private, so they are checked through the rendering. The file loaders
+// (loadFiles/loadFS) are async.
 import 'dart:io';
 
 import 'package:pocketdox/src/tools/template/registry.dart';
@@ -20,7 +20,7 @@ void main() {
   test('NewRegistry', () {
     final Registry r = Registry();
 
-    expect(r.cache.length(), 0, reason: 'Expected cache store length to be 0');
+    expect(r.cache.length, 0, reason: 'Expected cache store length to be 0');
 
     // the only default func is "raw"
     expect(r.loadString('{{.|raw}}').render('<b>'), '<b>');
@@ -97,6 +97,21 @@ void main() {
 
       expect(renderer.render('<h1>123</h1>'), 'test <h1>123</h1>');
     });
+  });
+
+  // Dart only
+  test('the cache has a limit', () {
+    final Registry r = Registry();
+    final Renderer first = r.loadString('0');
+    for (int i = 1; i < r.cache.max; i++) {
+      r.loadString('$i');
+    }
+    expect(r.loadString('0'), same(first)); // used again, so it stays
+    r.loadString('new');
+    expect(r.cache.length, r.cache.max);
+    expect(r.loadString('0'), same(first));
+    expect(r.cache.get('1'), isNull);
+    expect(r.loadString('1').render(null), '1');
   });
 
   group('RegistryLoadFS', () {

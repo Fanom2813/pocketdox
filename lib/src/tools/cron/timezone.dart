@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../errors.dart';
+import '../lru_cache.dart';
 
 /// A time zone (Go's `time.Location`).
 class Timezone {
@@ -34,20 +35,23 @@ class Timezone {
     '/etc/zoneinfo/',
   ];
 
-  static final Map<String, Timezone> _cache = <String, Timezone>{};
+  /// Scripts can load names that come from a request, and one zone has many
+  /// spellings (`Europe/./Sofia`), so it has a limit.
+  static final LruCache<String, Timezone> _cache = LruCache<String, Timezone>(100);
 
   /// Loads a zone by its IANA name, like `Europe/Sofia`. `''` and `UTC` give
   /// [utc], `Local` gives [local]. Throws when the name is not known.
   ///
-  /// It reads one small file the first time, and only configuration code calls
-  /// it, so it is not async.
+  /// It is not async, because scripts also use zones where they can not wait (the
+  /// functions of `$template.addFuncs()`). It reads one file of a few KB, and only
+  /// when the zone is not in the cache.
   static Timezone load(String name) {
     if (name == '' || name == 'UTC') return utc;
     if (name == 'Local') return local;
     if (name.contains('..') || name.startsWith('/') || name.contains(r'\')) {
       throw const MessageException('time: invalid location name');
     }
-    final Timezone? cached = _cache[name];
+    final Timezone? cached = _cache.get(name);
     if (cached != null) return cached;
     final String? custom = Platform.environment['ZONEINFO'];
     for (final String dir in <String>[
@@ -56,7 +60,9 @@ class Timezone {
     ]) {
       final File file = File('$dir$name');
       if (!file.existsSync()) continue;
-      return _cache[name] = _parse(name, file.readAsBytesSync());
+      final Timezone zone = _parse(name, file.readAsBytesSync());
+      _cache.set(name, zone);
+      return zone;
     }
     throw MessageException('unknown time zone $name');
   }

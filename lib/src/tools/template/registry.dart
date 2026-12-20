@@ -20,7 +20,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../errors.dart';
-import '../store/store.dart';
+import '../lru_cache.dart';
 import 'exec.dart';
 import 'parse.dart';
 import 'renderer.dart';
@@ -39,7 +39,10 @@ class Registry {
   final Map<String, String> embedded;
 
   /// The parsed templates. (Public for the tests.)
-  final Store<String, Renderer> cache = Store<String, Renderer>();
+  ///
+  /// The Go one has no limit. [loadString] has the text as key, so a text that is
+  /// made for each request would fill the memory.
+  final LruCache<String, Renderer> cache = LruCache<String, Renderer>(500);
 
   final Map<String, Function> _funcs = <String, Function>{
     // unescaped HTML
@@ -90,31 +93,21 @@ class Registry {
         });
   }
 
-  /// [loadFiles] for the JS `$template`, whose calls can not wait. Only the
-  /// first load of a files set reads them.
-  Renderer loadFilesSync(List<String> filenames) {
-    final String key = filenames.join(',');
-    return cache.getOrSet(
-      key,
-      () => _guard(() {
-        if (filenames.isEmpty) {
-          throw const TemplateException(
-            'html/template: no files named in call to ParseFiles',
-          );
-        }
-        return _build(filenames, <String>[
-          for (final String f in filenames) embedded[p.normalize(f)] ?? File(f).readAsStringSync(),
-        ]);
-      }),
-    );
-  }
-
   /// Caches (if not already) the specified inline string as a single template
   /// and returns a ready to use [Renderer] instance.
-  Renderer loadString(String text) => cache.getOrSet(
-    text, // the text is the key
-    () => _guard(() => _build(const <String>[''], <String>[text])),
-  );
+  Renderer loadString(String text) {
+    // the text is the key
+    final Renderer? hit = cache.get(text);
+    if (hit != null) return hit;
+    Renderer found;
+    try {
+      found = Renderer(template: _build(const <String>[''], <String>[text]));
+    } catch (e) {
+      found = Renderer(parseError: e);
+    }
+    cache.set(text, found);
+    return found;
+  }
 
   /// Caches (if not already) the specified directory and [globPatterns] pair as
   /// single template and returns a ready to use [Renderer] instance.
@@ -159,14 +152,6 @@ class Registry {
     }
     cache.set(key, found);
     return found;
-  }
-
-  static Renderer _guard(ParsedTemplate Function() load) {
-    try {
-      return Renderer(template: load());
-    } catch (e) {
-      return Renderer(parseError: e);
-    }
   }
 
   ParsedTemplate _build(List<String> files, List<String> sources) {
