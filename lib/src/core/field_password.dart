@@ -12,10 +12,10 @@ import '../tools/validation/validation.dart' as validation;
 import 'base.dart';
 import 'errors.dart';
 import 'field.dart';
-import 'field_text.dart';
 import 'json_load.dart';
 import 'record_model.dart';
 import 'validators/validators.dart' as validators;
+import 'regex.dart';
 
 const String fieldTypePassword = 'password';
 

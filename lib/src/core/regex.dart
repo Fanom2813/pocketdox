@@ -2,15 +2,18 @@
 import '../tools/go_regexp.dart';
 import '../tools/lru_cache.dart';
 
-export '../tools/go_regexp.dart' show RegExpSyntaxException;
+final LruCache<String, bool Function(String)> _cache = LruCache<String, bool Function(String)>(256);
 
-final LruCache<String, RegExp> _cache = LruCache<String, RegExp>(256);
-
-/// Compiles [pattern], with a small cache. Throws a [RegExpSyntaxException] when it is not valid.
-RegExp compileRegex(String pattern) {
-  final RegExp? hit = _cache.get(pattern);
-  if (hit != null) return hit;
-  final RegExp re = compileRegExp(pattern);
-  _cache.set(pattern, re);
-  return re;
+/// Whether [value] has a match of [pattern]. A wrong pattern never matches.
+bool matchesRegex(String pattern, String value) {
+  bool Function(String)? matcher = _cache.get(pattern);
+  if (matcher == null) {
+    try {
+      matcher = compileMatcher(pattern);
+    } on RegExpSyntaxException {
+      return false;
+    }
+    _cache.set(pattern, matcher);
+  }
+  return matcher(value);
 }

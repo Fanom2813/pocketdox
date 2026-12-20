@@ -301,12 +301,3 @@ class TextField extends Field implements SetterFinder, RecordInterceptor {
     };
   }
 }
-
-/// Whether [value] has a match of [pattern]. A wrong pattern never matches.
-bool matchesRegex(String pattern, String value) {
-  try {
-    return compileRegex(pattern).hasMatch(value);
-  } on FormatException {
-    return false;
-  }
-}

@@ -1,4 +1,5 @@
 // Dart only: compiles the patterns of Go's regexp package (RE2 syntax).
+import 'dart:typed_data';
 
 /// Thrown for a pattern that Go does not accept.
 class RegExpSyntaxException implements Exception {
@@ -14,14 +15,187 @@ class RegExpSyntaxException implements Exception {
 /// Same as `regexp.Compile`: translates [pattern] to a Dart [RegExp] with the
 /// same matches, and throws a [RegExpSyntaxException] for an invalid one.
 ///
-/// Go matches in linear time, Dart can backtrack. So only compile patterns of
-/// people that are allowed to change the app.
-RegExp compileRegExp(String pattern) {
-  final String source = _Translator(pattern).translate();
-  try {
-    return RegExp(source, unicode: true);
-  } on FormatException {
-    throw RegExpSyntaxException('invalid or unsupported Perl syntax', pattern);
+/// Go matches in linear time, Dart can backtrack. So only use it for patterns of
+/// the program itself, and [compileMatcher] for the ones of users.
+RegExp compileRegExp(String pattern) => _Translator(pattern).compile();
+
+/// Same as `regexp.MatchString`, also in its time: no pattern can block the isolate.
+bool Function(String text) compileMatcher(String pattern) {
+  final _Translator t = _Translator(pattern);
+  final RegExp re = t.compile();
+  return t.canBacktrack ? _Nfa(t.root).hasMatch : re.hasMatch;
+}
+
+/// A part of a pattern, for [_Nfa].
+sealed class _Node {}
+
+/// One character, or a condition for a position like `^` with [isPosition].
+class _Atom extends _Node {
+  _Atom(this.source, {required this.isPosition});
+  final String source;
+  final bool isPosition;
+}
+
+class _Group extends _Node {
+  final List<List<_Node>> options = <List<_Node>>[<_Node>[]];
+}
+
+class _Repeat extends _Node {
+  _Repeat(this.node, this.min, this.max, {required this.isCounted});
+  final _Node node;
+  final int min;
+
+  /// Null for no limit.
+  final int? max;
+
+  /// Whether it is written as `{n,m}`.
+  final bool isCounted;
+
+  /// Go refuses nested counts with a product over 1000.
+  static bool isValid(_Node node, int limit) {
+    switch (node) {
+      case _Atom():
+        return true;
+      case _Group():
+        return node.options.every((List<_Node> o) => o.every((_Node n) => isValid(n, limit)));
+      case _Repeat():
+        if (!node.isCounted || node.max == 0) return node.max == 0 || isValid(node.node, limit);
+        final int count = node.max ?? node.min;
+        return count <= limit && isValid(node.node, count > 0 ? limit ~/ count : limit);
+    }
+  }
+}
+
+/// Follows all ways through a pattern at the same time, so the time is at most the size of the pattern for each
+/// character. (Dart's own engine is faster for simple patterns.)
+class _Nfa {
+  _Nfa(_Group root) {
+    _group(root);
+    _add(_match, 0);
+    _seen = Uint32List(_ops.length);
+  }
+
+  static const int _char = 0, _position = 1, _split = 2, _jump = 3, _match = 4;
+
+  // the steps: what it is, and its atom or the step to go to (a split also goes to the next one)
+  final List<int> _ops = <int>[], _args = <int>[];
+  final List<RegExp> _atoms = <RegExp>[];
+  final Map<String, int> _atomIndex = <String, int>{};
+
+  /// For each atom the answers for ASCII: 0 is not known yet, 1 no, 2 yes.
+  final List<Uint8List> _ascii = <Uint8List>[];
+
+  /// The round in which a step was added last.
+  late final Uint32List _seen;
+  int _round = 0;
+
+  int _add(int op, int arg) {
+    _ops.add(op);
+    _args.add(arg);
+    return _ops.length - 1;
+  }
+
+  void _group(_Group g) {
+    final List<int> ends = <int>[];
+    for (int i = 0; i < g.options.length; i++) {
+      final bool isLast = i == g.options.length - 1;
+      final int split = isLast ? -1 : _add(_split, 0);
+      g.options[i].forEach(_node);
+      if (isLast) break;
+      ends.add(_add(_jump, 0));
+      _args[split] = _ops.length;
+    }
+    for (final int e in ends) {
+      _args[e] = _ops.length;
+    }
+  }
+
+  void _node(_Node n) {
+    switch (n) {
+      case _Atom(:final String source, :final bool isPosition):
+        final String re = isPosition ? source : '^(?:$source)\$';
+        _add(isPosition ? _position : _char, _atomIndex.putIfAbsent(re, () {
+          _atoms.add(RegExp(re, unicode: true));
+          _ascii.add(Uint8List(128));
+          return _atoms.length - 1;
+        }));
+      case _Group():
+        _group(n);
+      case _Repeat(:final _Node node, :final int min, :final int? max):
+        for (int i = 0; i < min; i++) {
+          _node(node);
+        }
+        if (max == null) {
+          final int split = _add(_split, 0);
+          _node(node);
+          _add(_jump, split);
+          _args[split] = _ops.length;
+          return;
+        }
+        final List<int> splits = <int>[];
+        for (int i = min; i < max; i++) {
+          splits.add(_add(_split, 0));
+          _node(node);
+        }
+        for (final int s in splits) {
+          _args[s] = _ops.length;
+        }
+    }
+  }
+
+  bool _isChar(int atom, int rune) {
+    if (rune >= 128) return _atoms[atom].hasMatch(String.fromCharCode(rune));
+    final Uint8List known = _ascii[atom];
+    if (known[rune] == 0) known[rune] = _atoms[atom].hasMatch(String.fromCharCode(rune)) ? 2 : 1;
+    return known[rune] == 2;
+  }
+
+  bool hasMatch(String text) {
+    List<int> now = <int>[], next = <int>[];
+    final List<int> open = <int>[];
+    _seen.fillRange(0, _seen.length, 0);
+    _round = 1;
+
+    // Adds the characters that can come after step [s]. True at the end of the pattern.
+    bool follow(List<int> to, int s, int at) {
+      open.add(s);
+      while (open.isNotEmpty) {
+        final int s = open.removeLast();
+        if (_seen[s] == _round) continue;
+        _seen[s] = _round;
+        switch (_ops[s]) {
+          case _char:
+            to.add(s);
+          case _position:
+            if (_atoms[_args[s]].matchAsPrefix(text, at) != null) open.add(s + 1);
+          case _split:
+            open
+              ..add(_args[s])
+              ..add(s + 1);
+          case _jump:
+            open.add(_args[s]);
+          default:
+            open.clear();
+            return true;
+        }
+      }
+      return false;
+    }
+
+    final RuneIterator runes = text.runes.iterator;
+    int at = 0;
+    while (true) {
+      // (a match can start at each character)
+      if (follow(now, 0, at)) return true;
+      if (!runes.moveNext()) return false;
+      at += runes.currentSize;
+      _round++;
+      for (final int s in now) {
+        if (_isChar(_args[s], runes.current) && follow(next, s + 1, at)) return true;
+      }
+      now.clear();
+      (now, next) = (next, now);
+    }
   }
 }
 
@@ -32,6 +206,57 @@ class _Translator {
   final List<int> src;
   final StringBuffer out = StringBuffer();
   int i = 0;
+
+  /// The pattern as a tree. The last one of [_open] is the group that is read.
+  final _Group root = _Group();
+  late final List<_Group> _open = <_Group>[root];
+  int _atomStart = 0;
+
+  /// Whether Dart's engine can need more than quadratic time. One repeated character is fine.
+  bool get canBacktrack => _repeatsGroup || _variableRepeats > 1;
+  bool _repeatsGroup = false;
+  int _variableRepeats = 0;
+
+  RegExp compile() {
+    final String source = translate();
+    try {
+      return RegExp(source, unicode: true);
+    } on FormatException {
+      throw RegExpSyntaxException('invalid or unsupported Perl syntax', pattern);
+    }
+  }
+
+  /// Adds what was written last to the tree.
+  void _takeAtom({bool isPosition = false}) {
+    if (out.length == _atomStart) return;
+    _open.last.options.last.add(_Atom(out.toString().substring(_atomStart), isPosition: isPosition));
+    _atomStart = out.length;
+  }
+
+  void _openGroup() {
+    final _Group g = _Group();
+    _open.last.options.last.add(g);
+    _open.add(g);
+    _atomStart = out.length;
+  }
+
+  void _repeatLast(String op, int start) {
+    final List<_Node> nodes = _open.last.options.last;
+    if (nodes.isEmpty) fail('missing argument to repetition operator', text(start, i));
+    final List<String> range = op.startsWith('{') ? op.substring(1, op.length - 1).split(',') : const <String>[];
+    final _Repeat n = _Repeat(
+      nodes.last,
+      range.isEmpty ? (op == '+' ? 1 : 0) : int.parse(range[0]),
+      range.isEmpty ? (op == '?' ? 1 : null) : (range.last == '' ? null : int.parse(range.last)),
+      isCounted: range.isNotEmpty,
+    );
+    if (n.isCounted && (n.min > 1 || (n.max ?? 0) > 1) && !_Repeat.isValid(n, 1000)) {
+      fail('invalid repeat count', op);
+    }
+    if (n.node is! _Atom) _repeatsGroup = true;
+    if (n.min != n.max) _variableRepeats++;
+    nodes.last = n;
+  }
 
   // the flags of the current group
   bool fold = false, multiLine = false, dotAll = false, lazy = false;
@@ -64,8 +289,10 @@ class _Translator {
           if (!at('?')) {
             out.write('(');
             groups.add(flags);
+            _openGroup();
           } else if (!_groupFlags()) {
             groups.add(flags);
+            _openGroup();
           }
           // else: flags for the rest of the current group, eg. (?i)
           repeatable = false;
@@ -78,9 +305,13 @@ class _Translator {
           dotAll = outer.$3;
           lazy = outer.$4;
           out.write(')');
+          _atomStart = out.length;
+          _open.removeLast();
           i++;
         case '|':
           out.write('|');
+          _atomStart = out.length;
+          _open.last.options.add(<_Node>[]);
           i++;
           repeatable = false;
           continue;
@@ -90,6 +321,7 @@ class _Translator {
             op = _repeatRange();
             if (op == null) {
               _literal(src[i++], false);
+              _takeAtom();
               repeatable = true;
               continue;
             }
@@ -102,6 +334,7 @@ class _Translator {
           if (lastRepeat == start) {
             fail('invalid nested repetition operator', text(lastStart, i));
           }
+          _repeatLast(op, start);
           bool isLazy = lazy;
           if (at('?')) {
             isLazy = !lazy;
@@ -110,6 +343,7 @@ class _Translator {
           out
             ..write(op)
             ..write(isLazy ? '?' : '');
+          _atomStart = out.length;
           lastStart = start;
           lastRepeat = i;
           continue;
@@ -129,6 +363,7 @@ class _Translator {
         default:
           _literal(src[i++], false);
       }
+      _takeAtom(isPosition: ch == '^' || ch == r'$' || ch == r'\' && 'AzbB'.contains(String.fromCharCode(src[start + 1])));
       repeatable = true;
     }
     if (groups.isNotEmpty) fail('missing closing )', pattern);
@@ -241,10 +476,10 @@ class _Translator {
     final String c = String.fromCharCode(src[i + 1]);
     switch (c) {
       case 'A':
-        out.write(r'(?<![^])');
+        out.write(r'(?:(?<![^]))');
         i += 2;
       case 'z':
-        out.write(r'(?![^])');
+        out.write(r'(?:(?![^]))');
         i += 2;
       case 'b' || 'B':
         out.write('(?:\\$c)');
@@ -257,6 +492,7 @@ class _Translator {
             return;
           }
           _literal(src[i++], false);
+          _takeAtom();
         }
       case 'E':
         // a lonely \E is not valid in Go
