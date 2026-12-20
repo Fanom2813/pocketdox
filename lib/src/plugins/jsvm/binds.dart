@@ -126,8 +126,15 @@ FutureOr<Object?> _afterHash(Record r, String key, Object? Function() read) {
   return hashing is Future<void> ? hashing.then((_) => read()) : read();
 }
 
-/// All values of a record for js/api.js, with Dart objects only for new files.
-Map<String, Object?> recordSnapshot(Record r) => <String, Object?>{'id': r.id, ...r.fieldsData()};
+/// The plain values of a record for js/api.js (a script asks for the others when it reads them), so the snapshot is
+/// small and quick to read.
+Map<String, Object?> recordSnapshot(Record r) {
+  final Map<String, Object?> m = <String, Object?>{'id': r.id};
+  r.fieldsData().forEach((String k, Object? v) {
+    if (v == null || v is String || v is bool || v is int || v is double && v.isFinite || v is List<String>) m[k] = v;
+  });
+  return m;
+}
 
 Field _field(Object? v) => v is Field ? v : fieldFromJson(v);
 
