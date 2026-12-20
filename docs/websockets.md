@@ -1,7 +1,44 @@
-# WebSocket routes
+# WebSockets
 
-PocketBase has no WebSockets. Its realtime API still uses `/api/realtime`. These routes are for your own messages, and
-their API is the one of the [Fanom2813 fork of PocketBun](https://github.com/Fanom2813/pocketbun).
+PocketBase has no WebSockets. PocketDox has two kinds: the changes of records, and routes for your own messages. The SDKs
+of PocketBase still use `/api/realtime` (SSE), which works as before.
+
+## Changes of records
+
+`/api/realtime/ws` sends what `/api/realtime` sends. It has the same topics, access rules and `onRealtime...` hooks.
+All messages are the JSON text `["name", data]`.
+
+```
+// in the browser
+const socket = new WebSocket("ws://127.0.0.1:8090/api/realtime/ws")
+socket.onopen = () => socket.send(JSON.stringify(["subscribe", {
+    subscriptions: ["messages/*", "users/RECORD_ID"],
+    token: pb.authStore.token, // only for a login
+}]))
+socket.onmessage = (e) => {
+    const [name, data] = JSON.parse(e.data)
+    if (name === "messages/*") console.log(data.action, data.record)
+}
+```
+
+| Message of the server | When |
+| --- | --- |
+| `["PB_CONNECT", {"clientId": "..."}]` | first, after the connection is open |
+| `["subscribed", ["messages/*"]]` | the subscriptions are set |
+| `["error", {"status": 403, "message": "...", "data": {}}]` | they are not set, the old ones stay |
+| `["messages/*", {"action": "create", "record": {...}}]` | a record has changed |
+
+- Each `subscribe` replaces all subscriptions. An empty list removes them.
+- A topic can have options, as in the SDK: `messages/*?options=` and the encoded JSON `{"query": {"filter": "..."}}`.
+- The login stays for the next `subscribe` without a token. It can not change to another account. It ends with a new
+  password, then the connection is a guest.
+- `subscribe` counts for the rate limit of `POST /api/realtime`.
+- Like SSE, a connection ends after 5 minutes without a message to the client, and after 30 minutes at most. The code
+  is 1001. Connect and subscribe again then. `onRealtimeConnectRequest` can change both times.
+
+## Your own routes
+
+These routes are for your own messages, and their API is the one of the [Fanom2813 fork of PocketBun](https://github.com/Fanom2813/pocketbun).
 
 ```js
 // pb_hooks/chat.pb.js
@@ -75,6 +112,8 @@ and when the account is deleted. Access rules of collections are not checked for
 to refuse the connection.
 
 ## Which websites can connect
+
+This is for both kinds.
 
 `--origins` decides it, like for CORS. **The default is `*`, so every website can open a connection.** With a list,
 only those origins and the host of the server itself are accepted, and others get a 403. Programs that are not

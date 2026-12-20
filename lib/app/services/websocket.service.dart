@@ -192,8 +192,6 @@ class SocketClient {
   // ---- the handlers
 
   void _start() {
-    // (finds clients that are gone without a word)
-    _socket.pingInterval = const Duration(seconds: 60);
     _socket.listen(
       (Object? frame) => _onFrame(frame!),
       onError: (Object _) {},
@@ -451,13 +449,30 @@ class SocketHub {
     return Uri.tryParse(origin)?.authority == req.headers.value(HttpHeaders.hostHeader);
   }
 
-  Future<void> _upgrade(RequestEvent e, SocketRoute route, String path) async {
+  /// Whether [e] can become a WebSocket. If not, the answer is written.
+  bool canAccept(RequestEvent e) {
     final HttpRequest req = e.request.httpRequest;
     if (!NativeWebSocket.isUpgradeRequest(req)) {
       e.response.header().set('Upgrade', 'websocket');
-      return e.noContent(426);
+      e.noContent(426);
+    } else if (!_isAllowed(req)) {
+      e.noContent(403);
+    } else {
+      return true;
     }
-    if (!_isAllowed(req)) return e.noContent(403);
+    return false;
+  }
+
+  /// Accepts the WebSocket of [e], after [canAccept].
+  static Future<WebSocket> accept(RequestEvent e) async {
+    e.response.hijack(101);
+    return (await NativeWebSocket.upgrade(e.request.httpRequest, maxMessageSize: _maxMessageSize))
+      // (finds clients that are gone without a word)
+      ..pingInterval = const Duration(seconds: 60);
+  }
+
+  Future<void> _upgrade(RequestEvent e, SocketRoute route, String path) async {
+    if (!canAccept(e)) return;
     final Object? data = await route.upgrade?.call(e);
     if (e.response.written()) return;
 
@@ -469,8 +484,7 @@ class SocketHub {
       }
     }
     final String ip = e.realIP();
-    e.response.hijack(101);
-    final WebSocket socket = await NativeWebSocket.upgrade(req, maxMessageSize: _maxMessageSize);
+    final WebSocket socket = await accept(e);
     final SocketClient ws = SocketClient._(this, route, 'n:$path', socket, e.auth, expires, ip, data);
     _add(ws);
     ws._start();

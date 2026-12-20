@@ -92,6 +92,8 @@ void apiRoutes(RouterGroup<RequestEvent> api) {
   final _Group realtime = api.group('/realtime');
   realtime.get('', RealtimeController.connect).bind(<_Middleware>[skipSuccessActivityLog()]);
   realtime.post('', RealtimeController.subscribe);
+  // (not in PocketBase)
+  realtime.get('/ws', RealtimeController.connectSocket).bind(<_Middleware>[skipSuccessActivityLog()]);
 
   api.group('/health').get('', HealthController.index);
 

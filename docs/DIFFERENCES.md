@@ -16,6 +16,8 @@ Everything else is meant to behave the same. Each point below was found by compa
 
 - A client that closes its connection without a message in between is removed after at most 30 seconds.
   PocketBase removes it at once. A connection that breaks with a reset is removed at once in both.
+- A client that reads too slowly is disconnected when 1000 messages or 16 MiB wait for it. PocketBase keeps them.
+- `/api/realtime/ws` is new: the same over a WebSocket, see [websockets.md](websockets.md).
 
 ## Server
 

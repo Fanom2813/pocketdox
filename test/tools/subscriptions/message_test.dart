@@ -6,6 +6,13 @@ import 'package:pocketdox/src/tools/subscriptions/message.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('Message.socketText', () {
+    String text(String data) => utf8.decode(Message(name: 'a"b', data: utf8.encode(data)).socketText);
+    expect(text('{"a":1}'), r'["a\"b",{"a":1}]');
+    expect(text('not "json"'), r'["a\"b","not \"json\""]');
+    expect(text(''), r'["a\"b",""]');
+  });
+
   test('MessageWrite', () {
     final Message m = Message(name: 'test_name', data: Uint8List.fromList(utf8.encode('test_data')));
 

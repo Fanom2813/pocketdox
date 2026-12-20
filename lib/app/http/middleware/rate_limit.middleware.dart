@@ -24,15 +24,20 @@ Handler<RequestEvent> rateLimit() => Handler<RequestEvent>(
   id: defaultRateLimitMiddlewareId,
   priority: defaultRateLimitMiddlewarePriority,
   func: (RequestEvent e) {
-    if (_skipRateLimit(e)) return e.next();
-    final RateLimitRule? rule = e.app.settings().rateLimits.findRateLimitRule(
-      _defaultRateLimitLabels(e),
-      _defaultRateLimitAudience(e),
-    );
-    if (rule != null) _checkRateLimit(e, rule.label + rule.audience, rule);
+    checkPathRateLimit(e);
     return e.next();
   },
 );
+
+/// Counts [e] for the rule of its path, or for the one of other [labels], eg. `['POST /api/realtime']`.
+void checkPathRateLimit(RequestEvent e, [List<String>? labels]) {
+  if (_skipRateLimit(e)) return;
+  final RateLimitRule? rule = e.app.settings().rateLimits.findRateLimitRule(
+    labels ?? _defaultRateLimitLabels(e),
+    _defaultRateLimitAudience(e),
+  );
+  if (rule != null) _checkRateLimit(e, rule.label + rule.audience, rule);
+}
 
 /// collectionPathRateLimit defines a rate limit middleware for the internal collection handlers.
 Handler<RequestEvent> collectionPathRateLimit(String collectionPathParam, [List<String> baseTags = const <String>[]]) =>

@@ -181,5 +181,6 @@ JavaScript globals
 [x] types.d.ts generated into pb_data
 Beyond PocketBase (from PocketBun)
 [x] routerAddWS WebSocket routes, rooms, $app.ws()
+[x] GET /api/realtime/ws: the changes of records over a WebSocket
 [x] hooks and migrations inside the built binary
 [x] $native: call compiled Dart functions from hooks
