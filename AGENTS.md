@@ -14,7 +14,8 @@ Reference material (read only, never edit):
 2. **Built the Dox way** (docs/dox.md has the map): every API route is in `lib/routes/api.dart`, its code in a
    `*.controller.dart` in `lib/app/http/controllers`, middleware in `lib/app/http/middleware`, what controllers share in
    `lib/app/services`, the start and stop of each isolate in `lib/providers`, options in `lib/config`, HTTP tests with
-   `DoxTestClient`. Use a Dox package when it can give the PocketBase behaviour. No HTTP in `lib/src/core`.
+   `DoxTestClient`. Use a Dox package when it can give the PocketBase behaviour.
+   When it can not, say why in docs/dox.md ("What comes from Dox, and what does not"). No HTTP in `lib/src/core`.
 3. **Never block the isolate.** No `*Sync` file or process calls in request code, no sync bcrypt
    (`Hash.makeAsync`/`verifyAsync`), heavy CPU work through `Dox().compute`. Stream files, do not load them.
    SQLite queries are the one exception: they run on the isolate's own connection.

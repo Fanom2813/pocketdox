@@ -13,7 +13,7 @@ void main() {
   for (final String root in <String>['lib', 'test', 'bin']) {
     for (final File f
         in Directory(root).listSync(recursive: true).whereType<File>()) {
-      if (!f.path.endsWith('.dart')) continue;
+      if (!f.path.endsWith('.dart') && !f.path.endsWith('.js')) continue;
       final String text = f.readAsStringSync();
       for (final Match m in _done.allMatches(text)) {
         state[m[1]!] = 'done';

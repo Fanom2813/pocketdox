@@ -18,7 +18,7 @@ Upstream lines covered: **90%**. Features checked by hand (`tool/features.txt`):
 | mails | 4 / 4 | 100% |
 | migrations | 8 / 8 | 100% |
 | plugins tests | 8 / 9 | 66% |
-| plugins | 10 / 14 | 80% |
+| plugins | 11 / 14 | 81% |
 | tests | 6 / 6 | 100% |
 | tools tests | 61 / 72 | 71% |
 | tools | 111 / 113 | 99% |
@@ -523,7 +523,7 @@ Upstream lines covered: **90%**. Features checked by hand (`tool/features.txt`):
 - [x] `plugins/jsvm/internal/types/generated/embed.go` not needed: Go embed
 - [x] `plugins/jsvm/internal/types/types.go` not needed: generates types.d.ts, the file itself is shipped
 - [x] `plugins/jsvm/jsvm.go`
-- [ ] `plugins/jsvm/mapper.go`
+- [x] `plugins/jsvm/mapper.go`
 - [~] `plugins/jsvm/pool.go` partial: the pool, one engine runs any number of scripts at once
 - [x] `plugins/migratecmd/automigrate.go`
 - [~] `plugins/migratecmd/migratecmd.go` partial: the Go migration files

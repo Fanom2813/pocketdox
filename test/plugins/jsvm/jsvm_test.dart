@@ -154,6 +154,32 @@ void main() {
       );
     });
 
+    test(r'scripts that wait at the same time keep their own $app and record', () async {
+      final JsApp js = await testJsApp(
+        files: hooks(r'''
+          globalThis.seen = [];
+          onRecordCreate((e) => {
+            const before = $app.isTransactional();
+            e.record.set("title", e.record.get("title") + "!");
+            sleep(30);
+            seen.push([e.record.get("title"), before, $app.isTransactional()]);
+            e.next();
+          }, "demo2");
+        '''),
+      );
+      const String save = r'new Record($app.findCollectionByNameOrId("demo2"), { title: "in tx" })';
+      final (Object? _, Object? outside) = await (
+        js.run('\$app.runInTransaction((txApp) => { txApp.save($save); })'),
+        js.run(r'const out = []; for (let i = 0; i < 10; i++) { out.push($app.isTransactional()); sleep(5); } out'),
+      ).wait;
+      expect(outside, List<bool>.filled(10, false));
+      expect(await js.run('seen'), <Object?>[
+        <Object?>['in tx!', true, true],
+      ]);
+      expect(await js.run(r'$app.isTransactional()'), false);
+      expect(await js.run(r'$app.countRecords("demo2", $dbx.hashExp({ title: "in tx!" }))'), 1);
+    });
+
     test('a transaction that fails', () async {
       final JsApp js = await testJsApp();
       await expectLater(
