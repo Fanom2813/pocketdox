@@ -1,0 +1,52 @@
+# Differences from PocketBase
+
+Everything else is meant to behave the same. Each point below was found by comparing the two programs.
+
+## HTTP
+
+- JSON answers have the type `application/json; charset=utf-8` (PocketBase: `application/json`).
+- A body over the limit gets a 413 answer. PocketBase closes the connection.
+- `GET /a/../b` is answered as `/b`. PocketBase redirects to it with 307.
+- The keys of a JSON body are case-sensitive. The JSON reader of Go also takes `Email` for `email`.
+- XML bodies are not read.
+
+## Realtime
+
+- A client that closes its connection without a message in between is removed after at most 30 seconds.
+  PocketBase removes it at once. A connection that breaks with a reset is removed at once in both.
+
+## Server
+
+- Certificates: only the http-01 check of Let's Encrypt, so port 80 must be open (`--http`). One certificate has
+  all the domains.
+- A change of the settings by another process (eg. the command line) is noticed without a restart.
+- There is no `update` command without a release repository (see `runPocketBase(update: ...)`).
+- The encryption key of the settings must have 32 characters, as the documentation of PocketBase asks for. (The program
+  itself also takes 16 and 24.)
+
+## Command line
+
+- `--hooksPool` has no effect, and `serve --isolates` is new.
+
+## Scripts
+
+New features are in [hooks.md](hooks.md) and [websockets.md](websockets.md). These parts of PocketBase are different:
+
+- A changed hook file is loaded without a restart, so `onBootstrap` and `onServe` do not run again.
+- Variables of a file can be used in its handlers. Every thread of the server has its own copy.
+- `$app.store()`: JSON values are shared by all threads. Other values, eg. records, are only seen by the thread that
+  has set them, and a list or map has to be set again after a change.
+- Hooks can only be added while a file is loaded, not inside of a handler. `cronAdd()` works everywhere.
+- `$app.onServe()` does not exist. Use `routerAdd()`, `routerUse()` or `onBootstrap()`.
+- `TimeoutContext` limits a query with `query.withContext(ctx)`. `$app.withContext(ctx)` gives the same app, and
+  `cancel()` does not stop work that runs.
+- `e.request.body` has no text for a multipart form. Use `e.bindBody()` and `e.findUploadedFiles()`.
+- Of `e.request.url` only `rawQuery` and `path` can be set.
+- The functions of `$template.addFuncs()` can read from the database, but not wait (`$http.send()`, `$app.save()`).
+- `$dbx` statements in logs have `?` for their values.
+- The `Command` class has no shell completion, help templates or flag groups.
+- The `drySubmit()` of `RecordUpsertForm`, which PocketBase has deprecated, does not exist.
+
+## Dart
+
+- Migrations in Go can not run. `migrate create` makes JavaScript files.

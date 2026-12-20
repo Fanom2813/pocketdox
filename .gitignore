@@ -1,0 +1,9 @@
+.dart_tool/
+build/
+.reference/
+pb_data/
+/pb_hooks/
+/pb_migrations/
+.env
+*.log
+.DS_Store

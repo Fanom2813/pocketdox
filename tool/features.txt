@@ -1,0 +1,185 @@
+HTTP routes
+[x] GET /api/health
+[x] GET /api/realtime
+[x] POST /api/realtime
+[x] GET /api/backups
+[x] POST /api/backups
+[x] POST /api/backups/upload
+[x] GET /api/backups/{key}
+[x] DELETE /api/backups/{key}
+[x] POST /api/backups/{key}/restore
+[x] POST /api/batch
+[x] GET /api/collections
+[x] POST /api/collections
+[x] GET /api/collections/{collection}
+[x] PATCH /api/collections/{collection}
+[x] DELETE /api/collections/{collection}
+[x] DELETE /api/collections/{collection}/truncate
+[x] PUT /api/collections/import
+[x] GET /api/collections/meta/scaffolds
+[x] GET /api/collections/meta/oauth2-providers
+[x] POST /api/collections/meta/dry-run-view
+[x] GET /api/collections/{collection}/records
+[x] GET /api/collections/{collection}/records/{id}
+[x] POST /api/collections/{collection}/records
+[x] PATCH /api/collections/{collection}/records/{id}
+[x] DELETE /api/collections/{collection}/records/{id}
+[x] GET /api/collections/{collection}/auth-methods
+[x] POST /api/collections/{collection}/auth-refresh
+[x] POST /api/collections/{collection}/auth-with-password
+[x] POST /api/collections/{collection}/auth-with-oauth2
+[x] GET+POST /api/oauth2-redirect
+[x] POST /api/oauth2-redirect/confirm
+[x] POST /api/collections/{collection}/request-otp
+[x] POST /api/collections/{collection}/auth-with-otp
+[x] POST /api/collections/{collection}/request-password-reset
+[x] POST /api/collections/{collection}/confirm-password-reset
+[x] POST /api/collections/{collection}/request-verification
+[x] POST /api/collections/{collection}/confirm-verification
+[x] POST /api/collections/{collection}/request-email-change
+[x] POST /api/collections/{collection}/confirm-email-change
+[x] POST /api/collections/{collection}/impersonate/{id}
+[x] GET /api/crons
+[x] POST /api/crons/{id}
+[x] GET /api/logs
+[x] DELETE /api/logs
+[x] GET /api/logs/stats
+[x] GET /api/logs/{id}
+[x] GET /api/settings
+[x] PATCH /api/settings
+[x] POST /api/settings/test/s3
+[x] POST /api/settings/test/email
+[x] POST /api/settings/apple/generate-client-secret
+[x] POST /api/files/token
+[x] GET /api/files/{collection}/{recordId}/{filename} (thumbs, protected files, ranges)
+[x] POST /api/sql
+[x] GET /_/ Admin UI, /_/extensions.js and UI extensions
+[x] pb_public static files with index fallback
+Server behaviour
+[x] CORS, gzip, body limit, security headers, www redirect
+[x] rate limits (settings.rateLimits, per collection and action, shared by all isolates)
+[x] trusted proxy headers, superuser IPs
+[x] request activity logs, log retention
+[x] auto TLS (serve domain), graceful shutdown, installer link on first start
+[x] automatic backups by cron, cleanup crons (_otps, _mfas, _logs, ANALYZE)
+[x] settings encryption (encryptionEnv)
+[x] query timeout and busy retry
+[x] changes made by another process are noticed (notify watcher)
+Commands
+[x] serve (--http --https --origins)
+[x] superuser create / update / upsert / delete / otp / ips
+[x] migrate up / down / create / collections / history-sync, --automigrate
+[x] update (--backup)
+[x] global flags --dir --encryptionEnv --dev --queryTimeout --hooksDir --hooksWatch --hooksPool --migrationsDir --publicDir --indexFallback
+Hooks (Dart and pb_hooks)
+[x] onBackupCreate
+[x] onBackupRestore
+[x] onBatchRequest
+[x] onBootstrap
+[x] onBootstrapClear
+[x] onCollectionAfterCreateError
+[x] onCollectionAfterCreateSuccess
+[x] onCollectionAfterDeleteError
+[x] onCollectionAfterDeleteSuccess
+[x] onCollectionAfterUpdateError
+[x] onCollectionAfterUpdateSuccess
+[x] onCollectionCreate
+[x] onCollectionCreateExecute
+[x] onCollectionCreateRequest
+[x] onCollectionDelete
+[x] onCollectionDeleteExecute
+[x] onCollectionDeleteRequest
+[x] onCollectionsImportRequest
+[x] onCollectionsListRequest
+[x] onCollectionUpdate
+[x] onCollectionUpdateExecute
+[x] onCollectionUpdateRequest
+[x] onCollectionValidate
+[x] onCollectionViewRequest
+[x] onFileDownloadRequest
+[x] onFileTokenRequest
+[x] onMailerRecordAuthAlertSend
+[x] onMailerRecordEmailChangeSend
+[x] onMailerRecordOTPSend
+[x] onMailerRecordPasswordResetSend
+[x] onMailerRecordVerificationSend
+[x] onMailerSend
+[x] onModelAfterCreateError
+[x] onModelAfterCreateSuccess
+[x] onModelAfterDeleteError
+[x] onModelAfterDeleteSuccess
+[x] onModelAfterUpdateError
+[x] onModelAfterUpdateSuccess
+[x] onModelCreate
+[x] onModelCreateExecute
+[x] onModelDelete
+[x] onModelDeleteExecute
+[x] onModelUpdate
+[x] onModelUpdateExecute
+[x] onModelValidate
+[x] onRealtimeConnectRequest
+[x] onRealtimeMessageSend
+[x] onRealtimeSubscribeRequest
+[x] onRecordAfterCreateError
+[x] onRecordAfterCreateSuccess
+[x] onRecordAfterDeleteError
+[x] onRecordAfterDeleteSuccess
+[x] onRecordAfterUpdateError
+[x] onRecordAfterUpdateSuccess
+[x] onRecordAuthRefreshRequest
+[x] onRecordAuthRequest
+[x] onRecordAuthWithOTPRequest
+[x] onRecordAuthWithPasswordRequest
+[x] onRecordConfirmEmailChangeRequest
+[x] onRecordConfirmPasswordResetRequest
+[x] onRecordConfirmVerificationRequest
+[x] onRecordCreate
+[x] onRecordCreateExecute
+[x] onRecordCreateRequest
+[x] onRecordDelete
+[x] onRecordDeleteExecute
+[x] onRecordDeleteRequest
+[x] onRecordEnrich
+[x] onRecordRequestEmailChangeRequest
+[x] onRecordRequestOTPRequest
+[x] onRecordRequestPasswordResetRequest
+[x] onRecordRequestVerificationRequest
+[x] onRecordsListRequest
+[x] onRecordUpdate
+[x] onRecordUpdateExecute
+[x] onRecordUpdateRequest
+[x] onRecordValidate
+[x] onRecordViewRequest
+[x] onServe
+[x] onSettingsListRequest
+[x] onSettingsReload
+[x] onSettingsUpdateRequest
+[x] onTerminate
+JavaScript globals
+[x] live reload of pb_hooks with no restart
+[x] async and await, Promise, timers, with no blocking
+[x] require() of CommonJS modules, ES modules, __hooks
+[x] console.*
+[x] routerAdd, routerUse, Middleware
+[x] cronAdd, cronRemove
+[x] migrate
+[x] $app with every App method (db, collections, records, settings, logs, backups, store, cron, transactions)
+[x] Record, Collection, FieldsList, Field and all 14 typed fields
+[x] MailerMessage, Command, RequestInfo, Cookie, SubscriptionMessage, Timezone, DateTime
+[x] ValidationError, ApiError, BadRequestError, NotFoundError, ForbiddenError, UnauthorizedError, TooManyRequestsError, InternalServerError
+[x] DynamicModel, arrayOf, unmarshal, nullString/Float/Int/Bool/Array/Object, Context, TimeoutContext
+[x] readerToString, toString, toBytes, sleep
+[x] $dbx (exp hashExp not and or in notIn like orLike notLike orNotLike exists notExists between notBetween)
+[x] $mails
+[x] $security
+[x] $filesystem
+[x] $filepath
+[x] $os
+[x] $apis
+[x] $http.send, FormData
+[x] $template
+[x] types.d.ts generated into pb_data
+Beyond PocketBase (from PocketBun)
+[x] routerAddWS WebSocket routes, rooms, $app.ws()
+[x] hooks and migrations inside the built binary
+[x] $native: call compiled Dart functions from hooks

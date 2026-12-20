@@ -1,0 +1,349 @@
+// Ported from: core/db_connect.go
+// Ported from: core/db_retry.go
+//
+// Each isolate has its own connections, as Dox advises for SQLite: one for reads (WAL readers never
+// wait for a writer) and one for writes. SQLite has one writer at a time, so a write may have to wait
+// for another request of this isolate (the lock below) or for another isolate (SQLITE_BUSY). Both
+// waits give the isolate back, where Go blocks a goroutine.
+import 'dart:async';
+import 'dart:collection';
+import 'dart:ffi';
+
+import 'package:sqlite3/sqlite3.dart';
+
+import '../native/bindings.dart';
+import '../tools/dbx/dbx.dart';
+import '../tools/errors.dart';
+
+/// An error of SQLite, with the text of the Go driver. Some API answers show it. The SQL itself is not a
+/// part of it.
+class DbError implements Exception {
+  const DbError(this.cause);
+
+  DbError.locked() : this(SqliteException(extendedResultCode: SqlError.SQLITE_BUSY, message: 'database is locked'));
+
+  final SqliteException cause;
+
+  @override
+  String toString() {
+    final int code = cause.extendedResultCode;
+    // SQLite adds the code to its own description, eg. "SQL logic error (code 1)"
+    final String kind = (cause.explanation ?? '').replaceFirst(RegExp(r' \(code \d+\)$'), '');
+    return kind == '' || kind == cause.message ? '${cause.message} ($code)' : '$kind: ${cause.message} ($code)';
+  }
+}
+
+/// One SQLite connection with its prepared statements.
+class DbConnection implements DbExecutor {
+  DbConnection(this.path, {int busyTimeout = 10000, this.onQuery, this.queryTimeout = Duration.zero})
+    : _db = sqlite3.open(path) {
+    _db.execute(
+      'PRAGMA busy_timeout=$busyTimeout;'
+      'PRAGMA journal_mode=WAL;'
+      'PRAGMA journal_size_limit=200000000;'
+      'PRAGMA synchronous=NORMAL;'
+      'PRAGMA foreign_keys=ON;'
+      'PRAGMA temp_store=MEMORY;'
+      'PRAGMA cache_size=-32000;',
+    );
+    _db.config.setIntConfig(_sqliteDbconfigDefensive, 1);
+    if (queryTimeout > Duration.zero) {
+      _watch = watchNew(
+        _db.handle.cast(),
+        Native.addressOf<NativeFunction<Void Function(Pointer<Void>)>>(sqliteInterrupt),
+      );
+    }
+  }
+
+  static const int _sqliteDbconfigDefensive = 1010;
+  static const int _maxStatements = 256;
+
+  final String path;
+  final Database _db;
+
+  /// A [query] that takes longer fails with "interrupted". Zero: no limit.
+  final Duration queryTimeout;
+  Pointer<Void> _watch = nullptr;
+
+  /// The statements in order of use, the oldest first.
+  final LinkedHashMap<String, PreparedStatement> _statements = LinkedHashMap<String, PreparedStatement>();
+
+  /// Called with each statement and its time, for the --dev flag.
+  void Function(String sql, List<Object?> params, Duration time)? onQuery;
+
+  PreparedStatement _prepare(String sql) {
+    PreparedStatement? s = _statements.remove(sql);
+    if (s == null) {
+      s = _db.prepare(sql, persistent: true);
+      if (_statements.length >= _maxStatements) {
+        _statements.remove(_statements.keys.first)!.close();
+      }
+    }
+    return _statements[sql] = s;
+  }
+
+  T _timed<T>(String sql, List<Object?> params, T Function() op) {
+    final void Function(String, List<Object?>, Duration)? log = onQuery;
+    if (log == null) return _checked(op);
+    final Stopwatch w = Stopwatch()..start();
+    try {
+      return _checked(op);
+    } finally {
+      log(sql, params, w.elapsed);
+    }
+  }
+
+  static T _checked<T>(T Function() op) {
+    try {
+      return op();
+    } on SqliteException catch (e) {
+      throw DbError(e);
+    }
+  }
+
+  bool isReadOnly(String sql) => _checked(() => _prepare(sql).isReadOnly);
+
+  @override
+  QueryRows query(String sql, List<Object?> params, {int? limit}) {
+    if (_watch == nullptr) return _query(sql, params, limit);
+    final Duration? shorter = queryLimit;
+    final Duration time = shorter != null && shorter < queryTimeout ? shorter : queryTimeout;
+    watchSet(_watch, time.inMilliseconds < 1 ? 1 : time.inMilliseconds);
+    try {
+      return _query(sql, params, limit);
+    } finally {
+      watchSet(_watch, 0);
+    }
+  }
+
+  /// Runs [sql]. With several statements the result is the one of the last, like in Go.
+  QueryRows _query(String sql, List<Object?> params, int? limit) {
+    if (params.isEmpty && sql.contains(';') && !_statements.containsKey(sql)) {
+      final List<String> all = statementsOf(sql);
+      if (all.length > 1) {
+        for (int i = 0; i < all.length - 1; i++) {
+          _queryOne(all[i], params, limit);
+        }
+        return _queryOne(all.last, params, limit);
+      }
+    }
+    return _queryOne(sql, params, limit);
+  }
+
+  /// The statements of [sql], in order.
+  List<String> statementsOf(String sql) => _checked(() {
+    final List<String> out = <String>[];
+    for (final PreparedStatement s in _db.prepareMultiple(sql)) {
+      out.add(s.sql);
+      s.close();
+    }
+    return out;
+  });
+
+  QueryRows _queryOne(String sql, List<Object?> params, int? limit) => _timed(sql, params, () {
+    if (limit != null) {
+      // reads the rows one by one and stops
+      final IteratingCursor cursor = _prepare(sql).selectCursor(params);
+      final List<List<Object?>> rows = <List<Object?>>[];
+      while (rows.length < limit && cursor.moveNext()) {
+        rows.add(cursor.current.values);
+      }
+      return QueryRows(cursor.columnNames, rows);
+    }
+    final ResultSet r = _prepare(sql).select(params);
+    return QueryRows(r.columnNames, r.rows);
+  });
+
+  /// Runs a statement, or several when there are no [params].
+  @override
+  int execute(String sql, List<Object?> params) => _timed(sql, params, () {
+    if (params.isEmpty && sql.contains(';')) {
+      _db.execute(sql);
+    } else {
+      _prepare(sql).execute(params);
+    }
+    return _db.updatedRows;
+  });
+
+  void close() {
+    for (final PreparedStatement s in _statements.values) {
+      s.close();
+    }
+    _statements.clear();
+    if (_watch != nullptr) {
+      watchFree(_watch);
+      _watch = nullptr;
+    }
+    _db.close();
+  }
+}
+
+/// True for "database is locked" and "table is locked".
+bool isLockError(Object e) =>
+    e is DbError && (e.cause.resultCode == SqlError.SQLITE_BUSY || e.cause.resultCode == SqlError.SQLITE_LOCKED);
+
+/// The time before try [attempt] (from 1) of a write that another isolate or process holds up.
+Duration lockRetryDelay(int attempt) =>
+    Duration(milliseconds: const <int>[1, 1, 2, 3, 5, 8, 12, 20, 30, 50][attempt > 10 ? 9 : attempt - 1]);
+
+/// The connection of one transaction. Code that still runs after the end (eg. after the timeout of a batch)
+/// gets an error, because its statements would run outside of the transaction.
+class _Tx implements DbExecutor {
+  _Tx(this._conn);
+
+  final DbConnection _conn;
+  bool done = false;
+
+  void _check() {
+    if (done) throw const MessageException('sql: transaction has already been committed or rolled back');
+  }
+
+  @override
+  int execute(String sql, List<Object?> params) {
+    _check();
+    return _conn.execute(sql, params);
+  }
+
+  @override
+  QueryRows query(String sql, List<Object?> params) {
+    _check();
+    return _conn.query(sql, params);
+  }
+}
+
+/// Runs a statement on the [db] that [WriteDb.run] gives, which never waits.
+int executeNow(DbExecutor db, String sql, List<Object?> params) =>
+    db is _Tx ? db.execute(sql, params) : (db as DbConnection).execute(sql, params);
+
+/// Runs a statement and gives the number of affected rows and the id of the last new row.
+FutureOr<(int, int)> executeResult(DbExecutor db, String sql, List<Object?> params) {
+  (int, int) on(DbExecutor db) {
+    final int rows = executeNow(db, sql, params);
+    return (rows, (db is _Tx ? db._conn : db as DbConnection)._db.lastInsertRowId);
+  }
+
+  return db is WriteDb ? db.run(on) : on(db);
+}
+
+/// The write connection of this isolate.
+class WriteDb implements DbExecutor {
+  WriteDb(this._conn, this._reader, {this.lockTimeout = const Duration(seconds: 30)});
+
+  final DbConnection _conn;
+  final DbConnection _reader;
+
+  /// How long a write waits before it fails with "database is locked".
+  final Duration lockTimeout;
+
+  bool _busy = false;
+  final Queue<Completer<void>> _line = Queue<Completer<void>>();
+
+  Future<void> _wait() {
+    final Completer<void> c = Completer<void>();
+    _line.add(c);
+    final Timer t = Timer(lockTimeout, () {
+      if (_line.remove(c)) {
+        c.completeError(DbError.locked());
+      }
+    });
+    return c.future.whenComplete(t.cancel);
+  }
+
+  void _release() {
+    // The lock goes straight to the next in line, so nobody can jump the queue.
+    if (_line.isEmpty) {
+      _busy = false;
+    } else {
+      _line.removeFirst().complete();
+    }
+  }
+
+  /// Runs [op] alone on the write connection. The result is synchronous when nobody is in the way.
+  FutureOr<T> run<T>(T Function(DbExecutor db) op) {
+    if (_busy) return _runLater(op, true);
+    try {
+      return op(_conn);
+    } catch (e) {
+      if (!isLockError(e)) rethrow;
+    }
+    _busy = true;
+    return _runLater(op, false);
+  }
+
+  Future<T> _runLater<T>(T Function(DbExecutor db) op, bool inLine) async {
+    if (inLine) await _wait();
+    try {
+      return await _retry(() => op(_conn));
+    } finally {
+      _release();
+    }
+  }
+
+  Future<T> _retry<T>(T Function() op) async {
+    final Stopwatch w = Stopwatch()..start();
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return op();
+      } catch (e) {
+        if (!isLockError(e) || w.elapsed >= lockTimeout) rethrow;
+      }
+      await Future<void>.delayed(lockRetryDelay(attempt));
+    }
+  }
+
+  /// Runs [fn] in a transaction. The write lock is taken at the start, so a transaction never fails
+  /// half way because of another writer.
+  Future<T> transaction<T>(FutureOr<T> Function(DbExecutor tx) fn) async {
+    if (_busy) {
+      await _wait();
+    } else {
+      _busy = true;
+    }
+    try {
+      await _retry(() => _conn.execute('BEGIN IMMEDIATE', const <Object?>[]));
+      final _Tx tx = _Tx(_conn);
+      final T result;
+      try {
+        result = await fn(tx);
+      } catch (_) {
+        tx.done = true;
+        _rollback();
+        rethrow;
+      }
+      tx.done = true;
+      try {
+        await _retry(() => _conn.execute('COMMIT', const <Object?>[]));
+      } catch (_) {
+        _rollback();
+        rethrow;
+      }
+      return result;
+    } finally {
+      _release();
+    }
+  }
+
+  void _rollback() {
+    try {
+      _conn.execute('ROLLBACK', const <Object?>[]);
+    } on DbError {
+      // SQLite already rolled back, for example when the disk is full.
+    }
+  }
+
+  @override
+  FutureOr<int> execute(String sql, List<Object?> params) => run((DbExecutor db) => executeNow(db, sql, params));
+
+  /// A query that only reads uses the read connection, so it never sees an open transaction.
+  /// Use [run] for a statement that writes and returns rows.
+  @override
+  QueryRows query(String sql, List<Object?> params) {
+    if (_reader.isReadOnly(sql)) return _reader.query(sql, params);
+    if (_busy) {
+      throw DbError.locked();
+    }
+    return _conn.query(sql, params);
+  }
+
+  void close() => _conn.close();
+}

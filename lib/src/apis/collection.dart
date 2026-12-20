@@ -1,0 +1,239 @@
+// Ported from: apis/collection.go
+import 'dart:async';
+
+import '../core/base.dart';
+import '../core/collection_model.dart';
+import '../core/collection_query.dart';
+import '../core/db.dart';
+import '../core/errors.dart';
+import '../core/event_request.dart';
+import '../core/events.dart';
+import '../core/json_load.dart';
+import '../core/view.dart';
+import '../tools/auth/auth.dart' as auth;
+import '../tools/dbx/dbx.dart';
+import '../tools/router/router.dart';
+import '../tools/search/search.dart' as search;
+import '../tools/security/security.dart';
+import '../tools/validation/validation.dart' as validation;
+import 'collection_import.dart';
+import 'middlewares.dart';
+import 'record_helpers.dart';
+
+/// bindCollectionApi registers the collection api endpoints and the corresponding handlers.
+void bindCollectionApi(App app, RouterGroup<RequestEvent> rg) {
+  rg.group('/collections').bind(<Handler<RequestEvent>>[requireSuperuserAuth()])
+    ..get('', collectionsList)
+    ..post('', collectionCreate)
+    ..get('/{collection}', collectionView)
+    ..patch('/{collection}', collectionUpdate)
+    ..delete('/{collection}', collectionDelete)
+    ..delete('/{collection}/truncate', collectionTruncate)
+    ..put('/import', collectionsImport)
+    ..get('/meta/scaffolds', collectionScaffolds)
+    // @todo experimental
+    ..get('/meta/oauth2-providers', collectionListOAuth2Providers)
+    ..post('/meta/dry-run-view', collectionDryRunView);
+}
+
+Future<void> collectionsList(RequestEvent e) async {
+  List<Collection> collections = const <Collection>[];
+  final search.Result result;
+  try {
+    result = search.Provider(
+      search.SimpleFieldResolver(<String>['id', 'created', 'updated', 'name', 'system', 'type']),
+    ).query(e.app.collectionQuery()).parseAndExec(
+      e.uri.query,
+      (QueryRows rows) => collections = <Collection>[
+        for (int i = 0; i < rows.length; i++) Collection.fromRow(rows[i]),
+      ],
+    );
+  } on Exception catch (err) {
+    throw e.badRequestError('', err);
+  }
+
+  final CollectionsListRequestEvent event = CollectionsListRequestEvent(e)
+    ..collections = collections
+    ..result = result;
+  await e.app
+      .onCollectionsListRequest()
+      .trigger(
+        event,
+        (CollectionsListRequestEvent e) => execAfterSuccessTx(e.app, () => e.json(200, e.result)),
+      );
+}
+
+/// The collection of the path, from the cache: it must not be changed.
+Collection _cached(RequestEvent e) {
+  try {
+    return e.app.findCachedCollectionByNameOrId(e.pathValue('collection'));
+  } on Exception catch (err) {
+    throw e.notFoundError('', err);
+  }
+}
+
+Future<void> collectionView(RequestEvent e) async {
+  final CollectionRequestEvent event = CollectionRequestEvent(e)..collection = _cached(e);
+  await e.app
+      .onCollectionViewRequest()
+      .trigger(
+        event,
+        (CollectionRequestEvent e) => execAfterSuccessTx(e.app, () => e.json(200, e.collection)),
+      );
+}
+
+void _load(RequestEvent e, Collection collection) {
+  try {
+    collection.load(e.bindBody());
+  } on Exception catch (err) {
+    throw e.badRequestError('Failed to load the submitted data due to invalid formatting.', err);
+  }
+}
+
+/// Saves and answers with the collection of [event].
+Future<void> _save(
+  RequestEvent e,
+  Hook<CollectionRequestEvent> hook,
+  Collection collection,
+  String failure,
+) async {
+  final CollectionRequestEvent event = CollectionRequestEvent(e)..collection = collection;
+  await hook.trigger(event, (CollectionRequestEvent e) async {
+    try {
+      await e.app.save(e.collection!);
+    } on Exception catch (err) {
+      // validation failure
+      final validation.ValidationErrors? errs = errorAs<validation.ValidationErrors>(err);
+      if (errs != null) throw e.badRequestError(failure, errs);
+
+      // other generic db error
+      throw e.badRequestError('$failure Raw error: \n$err');
+    }
+    await execAfterSuccessTx(e.app, () => e.json(200, e.collection));
+  });
+}
+
+Future<void> collectionCreate(RequestEvent e) async {
+  // populate the minimal required factory collection data (if any)
+  final Collection collection;
+  try {
+    final JsonObject body = JsonObject(e.bindBody());
+    // create scaffold
+    collection = newCollection(body.string('type', ''), body.string('name', ''));
+  } on Exception catch (err) {
+    throw e.badRequestError('Failed to load the collection type data due to invalid formatting.', err);
+  }
+
+  // merge the scaffold with the submitted request data
+  _load(e, collection);
+
+  await _save(e, e.app.onCollectionCreateRequest(), collection, 'Failed to create collection.');
+}
+
+Future<void> collectionUpdate(RequestEvent e) async {
+  final Collection collection;
+  try {
+    collection = e.app.findCollectionByNameOrId(e.pathValue('collection'));
+  } on Exception catch (err) {
+    throw e.notFoundError('', err);
+  }
+  _load(e, collection);
+
+  await _save(e, e.app.onCollectionUpdateRequest(), collection, 'Failed to update collection.');
+}
+
+Future<void> collectionDelete(RequestEvent e) async {
+  final CollectionRequestEvent event = CollectionRequestEvent(e)..collection = _cached(e);
+  await e.app.onCollectionDeleteRequest().trigger(event, (CollectionRequestEvent e) async {
+    try {
+      await e.app.delete(e.collection!);
+    } on Exception catch (err) {
+      String msg = 'Failed to delete collection';
+
+      // check fo references
+      final Iterable<Collection> refs = e.app
+          .findCollectionReferences(e.collection!, <String>[e.collection!.id])
+          .keys;
+      if (refs.isNotEmpty) {
+        msg += ' probably due to existing reference in ${refs.map((Collection c) => c.name).join(', ')}';
+      }
+      throw e.badRequestError(msg, err);
+    }
+    await execAfterSuccessTx(e.app, () => e.noContent(204));
+  });
+}
+
+Future<void> collectionTruncate(RequestEvent e) async {
+  final Collection collection = _cached(e);
+  if (collection.isView()) {
+    throw e.badRequestError("View collections cannot be truncated since they don't store their own records.");
+  }
+  try {
+    await e.app.truncateCollection(collection);
+  } on Exception catch (err) {
+    throw e.badRequestError(
+      'Failed to truncate collection (most likely due to required cascade delete record references).',
+      err,
+    );
+  }
+  e.noContent(204);
+}
+
+void collectionScaffolds(RequestEvent e) {
+  // could be used as part of the default indexes name
+  final String randomId = randomStringWithAlphabet(10, defaultIdAlphabet);
+
+  e.json(200, <String, Collection>{
+    // clear random id
+    collectionTypeAuth: newAuthCollection('', randomId)..id = '',
+    collectionTypeBase: newBaseCollection('', randomId)..id = '',
+    collectionTypeView: newViewCollection('', randomId)..id = '',
+  });
+}
+
+void collectionListOAuth2Providers(RequestEvent e) {
+  final List<(String, auth.Provider)> providers =
+      <(String, auth.Provider)>[
+        for (final MapEntry<String, auth.ProviderFactoryFunc> p in auth.providers.entries) (p.key, p.value()),
+      ]..sort(((String, auth.Provider) a, (String, auth.Provider) b) {
+        // sort by order and fallback to name
+        final int byOrder = a.$2.order().compareTo(b.$2.order());
+        return byOrder != 0 ? byOrder : a.$1.compareTo(b.$1);
+      });
+  e.json(200, <Map<String, Object?>>[
+    for (final (String name, auth.Provider p) in providers)
+      <String, Object?>{'name': name, 'displayName': p.displayName(), 'logo': p.logo()},
+  ]);
+}
+
+Future<void> collectionDryRunView(RequestEvent e) async {
+  // extra precaution in case reused in custom route group
+  if (!e.hasSuperuserAuth()) throw e.forbiddenError();
+
+  final String query = await queryFromBody(e);
+  final DryRunViewResult result;
+  try {
+    result = await e.app.dryRunView(query, 10);
+  } on Exception catch (err) {
+    throw firstApiError(err, e.badRequestError('Invalid view query. Raw error: \n$err'));
+  }
+  e.json(200, result);
+}
+
+/// The valid "query" of the submitted data.
+Future<String> queryFromBody(RequestEvent e) async {
+  final String query;
+  try {
+    query = JsonObject(e.bindBody()).string('query', '');
+  } on Exception catch (err) {
+    throw firstApiError(err, e.badRequestError('An error occurred while loading the submitted data.', err));
+  }
+  try {
+    await validation.validateAll(<validation.Field>[
+      validation.Field('query', query, <validation.Rule>[validation.required, const validation.Length(0, 5000)]),
+    ]);
+  } on Exception catch (err) {
+    throw firstApiError(err, e.badRequestError('An error occurred while validating the submitted data.', err));
+  }
+  return query;
+}

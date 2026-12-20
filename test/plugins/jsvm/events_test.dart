@@ -1,0 +1,407 @@
+// Dart only: requests, events and logins through hooks of scripts. Upstream only tests that the hooks exist.
+import 'dart:convert';
+
+import 'package:dox_core/testing.dart';
+import 'package:pocketdox/src/core/base.dart';
+import 'package:pocketdox/src/core/record_model.dart';
+import 'package:pocketdox/src/core/record_tokens.dart';
+import 'package:pocketdox/src/tools/mailer/mailer.dart';
+import 'package:test/test.dart';
+
+import '../../support/api_scenario.dart';
+import '../../support/test_app.dart';
+import 'support.dart';
+
+typedef Send = Future<TestResponse> Function(String method, String url, {Object? body, Map<String, String> headers});
+
+/// Runs requests against an app with the hooks [source].
+void requests(
+  String name,
+  String source,
+  Future<void> Function(JsApp js, Send send) run, {
+  Map<String, String> files = const <String, String>{},
+}) {
+  late JsApp js;
+  ApiScenario(
+    name: name,
+    testAppFactory: () async {
+      js = await testJsApp(files: <String, String>{...files, 'pb_hooks/main.pb.js': source});
+      return js.app;
+    },
+    disableTestAppCleanup: true,
+    sequenceFunc: (TestApp app, Send send) => run(js, send),
+  ).test();
+}
+
+Map<String, Object?> json(TestResponse r) => jsonDecode(r.body) as Map<String, Object?>;
+
+void main() {
+  requests(
+    'a middleware can change the address and the headers',
+    r'''
+      routerUse((e) => {
+        if (e.request.header.get("X-Only") != "") {
+          const q = e.request.url.query();
+          q.set("filter", `title = "${e.request.header.get("X-Only")}"`);
+          e.request.url.rawQuery = q.encode();
+          e.request.header.set("X-Added", "yes");
+        }
+        return e.next();
+      });
+      routerAdd("GET", "/address", (e) => {
+        e.request.url.path = "/a b";
+        const info = e.requestInfo();
+        return e.json(200, [e.request.url.string(), info.query.filter, info.headers.x_added, e.request.requestURI]);
+      });
+    ''',
+    (JsApp js, Send send) async {
+      final Map<String, Object?> list = json(
+        await send('GET', '/api/collections/demo2/records?perPage=5', headers: <String, String>{'X-Only': 'test2'}),
+      );
+      expect(list['totalItems'], 1);
+      expect(list['perPage'], 5);
+      expect(
+        jsonDecode((await send('GET', '/address?a=1', headers: <String, String>{'X-Only': 'a&b'})).body),
+        <Object?>[endsWith('/a%20b?a=1&filter=title+%3D+%22a%26b%22'), 'title = "a&b"', 'yes', '/address?a=1'],
+      );
+    },
+  );
+
+  requests(
+    'the request and the response',
+    r'''
+      routerAdd("POST", "/info/{name}", (e) => {
+        const info = e.requestInfo();
+        const body = new DynamicModel({ title: "", total: 0, list: [] });
+        e.bindBody(body);
+        e.response.header().set("X-Test", "abc");
+        return e.json(201, {
+          name: e.request.pathValue("name"),
+          q: e.request.url.query().get("q"),
+          query: info.query,
+          header: [e.request.header.get("X-In"), info.headers["x_in"]],
+          method: e.request.method,
+          body: info.body,
+          title: body.title,
+          total: body.total,
+          ip: e.realIP() != "",
+          auth: e.auth,
+        });
+      });
+      routerAdd("GET", "/html", (e) => e.html(200, $template.loadString("<b>{{.name}}</b>").render({ name: "<x>" })));
+      routerAdd("GET", "/files", (e) => e.html(200, $template.loadFiles(`${__hooks}/a.html`, `${__hooks}/b.html`).render({ name: "n" })));
+      routerAdd("GET", "/redirect", (e) => e.redirect(307, "/html"));
+      routerAdd("GET", "/none", (e) => e.noContent(204));
+      routerAdd("GET", "/blob", (e) => e.blob(200, "application/x-test", [104, 105]));
+      routerAdd("GET", "/nothing", (e) => {});
+      routerAdd("GET", "/throws", (e) => { throw new Error("secret detail"); });
+      routerAdd("GET", "/forbidden", (e) => { throw e.forbiddenError("nope", { id: new ValidationError("code_x", "Msg") }); });
+      routerAdd("GET", "/static/{path...}", $apis.static($os.dirFS(`${__hooks}/public`), false));
+      routerAdd("GET", "/record", (e) => e.json(200, $app.findFirstRecordByFilter("demo2", "title = {:t}", { t: "test1" })));
+    ''',
+    (JsApp js, Send send) async {
+      final TestResponse r = await send(
+        'POST',
+        '/info/n%20m?q=1&z=2',
+        body: <String, Object?>{'title': 'T', 'total': 5},
+        headers: <String, String>{'X-In': 'in'},
+      );
+      expect(r.status, 201);
+      expect(r.headers['x-test'], 'abc');
+      expect(json(r), <String, Object?>{
+        'name': 'n m',
+        'q': '1',
+        'query': <String, Object?>{'q': '1', 'z': '2'},
+        'header': <String>['in', 'in'],
+        'method': 'POST',
+        'body': <String, Object?>{'title': 'T', 'total': 5},
+        'title': 'T',
+        'total': 5,
+        'ip': true,
+        'auth': null,
+      });
+      Future<(int, String)> get(String url) async {
+        final TestResponse r = await send('GET', url);
+        return (r.status, r.body);
+      }
+
+      expect(await get('/html'), (200, '<b>&lt;x&gt;</b>'));
+      expect(await get('/files'), (200, '<i>n!</i>'));
+      expect((await send('GET', '/none')).status, 204);
+      final TestResponse blob = await send('GET', '/blob');
+      expect((blob.body, blob.headers['content-type']), ('hi', 'application/x-test'));
+      expect(await get('/nothing'), (200, ''));
+      final (int status, String body) = await get('/throws');
+      expect(status, 400);
+      expect(body, isNot(contains('secret')));
+      final TestResponse f = await send('GET', '/forbidden');
+      expect(json(f), <String, Object?>{
+        'status': 403,
+        'message': 'Nope.',
+        'data': <String, Object?>{
+          'id': <String, Object?>{'code': 'code_x', 'message': 'Msg.'},
+        },
+      });
+      expect(await get('/static/a.txt'), (200, 'A'));
+      expect((await send('GET', '/static/missing.txt')).status, 404);
+      expect(json(await send('GET', '/record')), containsPair('title', 'test1'));
+    },
+    files: <String, String>{
+      'pb_hooks/public/a.txt': 'A',
+      'pb_hooks/a.html': '<i>{{template "b" .}}</i>',
+      'pb_hooks/b.html': '{{define "b"}}{{.name}}!{{end}}',
+    },
+  );
+
+  requests(
+    'middlewares',
+    r'''
+      const log = [];
+      routerUse(new Middleware((e) => { log.length = 0; log.push("global"); e.set("a", { b: 1 }); return e.next(); }, -10, "first"));
+      routerAdd("GET", "/auth", (e) => e.json(200, { id: e.auth.id, name: e.auth.collection().name, log, a: e.get("a") }),
+        $apis.requireAuth("users"), (e) => { log.push("route"); return e.next(); });
+      routerAdd("POST", "/small", (e) => e.json(200, e.requestInfo().body), $apis.bodyLimit(10));
+    ''',
+    (JsApp js, Send send) async {
+      expect((await send('GET', '/auth')).status, 401);
+      final Record user = js.app.findAuthRecordByEmail('users', 'test@example.com');
+      final TestResponse r = await send(
+        'GET',
+        '/auth',
+        headers: <String, String>{'Authorization': user.newAuthToken()},
+      );
+      expect(json(r), <String, Object?>{
+        'id': user.id,
+        'name': 'users',
+        'log': <String>['global', 'route'],
+        'a': <String, Object?>{'b': 1},
+      });
+      expect((await send('POST', '/small', body: '{"a":1}')).status, 200);
+      expect((await send('POST', '/small', body: '{"a":"123456789"}')).status, 413);
+    },
+  );
+
+  requests(
+    'uploads',
+    r'''
+      routerAdd("POST", "/upload", (e) => {
+        const files = e.findUploadedFiles("doc");
+        const fsys = $app.newFilesystem();
+        try {
+          fsys.uploadFile(files[0], "js/test.txt");
+          const reader = fsys.getReader("js/test.txt");
+          const text = toString(reader);
+          reader.close();
+          const other = $filesystem.fileFromMultipart(e.request.multipartForm?.file?.doc?.[0] ?? files[0]);
+          return e.json(200, { name: files[0].originalName, size: files[0].size, text, other: other.originalName, title: e.request.formValue("title") });
+        } finally {
+          fsys.close();
+        }
+      });
+    ''',
+    (JsApp js, Send send) async {
+      const String body =
+          '--x\r\nContent-Disposition: form-data; name="title"\r\n\r\nabc\r\n'
+          '--x\r\nContent-Disposition: form-data; name="doc"; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--x--\r\n';
+      final TestResponse r = await send(
+        'POST',
+        '/upload',
+        body: body,
+        headers: <String, String>{'content-type': 'multipart/form-data; boundary=x'},
+      );
+      expect(json(r), <String, Object?>{'name': 'a.txt', 'size': 5, 'text': 'hello', 'other': 'a.txt', 'title': 'abc'});
+    },
+  );
+
+  requests(
+    'record requests',
+    r'''
+      onRecordCreateRequest((e) => {
+        if (e.requestInfo().body.title === "bad") throw new BadRequestError("not this one");
+        e.record.set("title", e.record.getString("title") + " by " + (e.hasSuperuserAuth() ? "superuser" : "guest"));
+        e.next();
+      }, "demo2");
+      onRecordsListRequest((e) => { e.next(); }, "demo2");
+      onRecordEnrich((e) => {
+        e.record.hide("created");
+        e.record.withCustomData(true);
+        e.record.set("upper", e.record.get("title").toUpperCase());
+        e.next();
+      }, "demo2");
+      onRecordValidate((e) => {
+        if (e.record.get("title").startsWith("short")) throw new ValidationError("too_short", "Too short");
+        return e.next();
+      }, "demo2");
+      onRecordAfterCreateSuccess(async (e) => {
+        await e.next();
+        $app.newMailClient().send(new MailerMessage({ to: [{ address: "a@example.com" }], subject: e.record.id, html: "x" }));
+      }, "demo2");
+      onMailerSend((e) => { e.message.subject = "[js] " + e.message.subject; return e.next(); });
+    ''',
+    (JsApp js, Send send) async {
+      const String url = '/api/collections/demo2/records';
+      final TestResponse made = await send('POST', url, body: <String, Object?>{'title': 'abc'});
+      expect(json(made), allOf(containsPair('title', 'abc by guest'), containsPair('upper', 'ABC BY GUEST')));
+      expect(json(made), isNot(contains('created')));
+      final Message mail = js.app.testMailer.lastMessage();
+      expect(mail.subject, '[js] ${json(made)['id']}');
+
+      final TestResponse bad = await send('POST', url, body: <String, Object?>{'title': 'bad'});
+      expect((bad.status, json(bad)['message']), (400, 'Not this one.'));
+      expect((await send('POST', url, body: <String, Object?>{'title': 'short'})).status, 400);
+
+      final TestResponse list = await send('GET', '$url?perPage=3&sort=title');
+      final List<Object?> items = json(list)['items']! as List<Object?>;
+      for (final Object? item in items) {
+        final Map<String, Object?> m = item! as Map<String, Object?>;
+        expect(m['upper'], '${m['title']}'.toUpperCase());
+      }
+      expect(items, hasLength(3));
+    },
+  );
+
+  requests(
+    'logins',
+    r'''
+      onRecordAuthWithPasswordRequest((e) => {
+        if (e.identity === "blocked@example.com") throw new ForbiddenError("blocked");
+        if (e.password === "magic") { $app.store().set("magic", e.identity); e.password = "1234567890"; }
+        e.next();
+      }, "clients");
+      onRecordAuthRequest((e) => {
+        e.meta = { from: "js", method: e.authMethod };
+        e.record.set("username", "logged_in");
+        $app.save(e.record);
+        e.next();
+      }, "clients");
+      routerAdd("POST", "/login-as/{id}", (e) => {
+        const record = e.app.findRecordById("clients", e.request.pathValue("id"));
+        return $apis.recordAuthResponse(e, record, "js", { own: 1 });
+      });
+    ''',
+    (JsApp js, Send send) async {
+      Future<TestResponse> login(String who, String password) => send(
+        'POST',
+        '/api/collections/clients/auth-with-password',
+        body: <String, Object?>{'identity': who, 'password': password},
+      );
+      final TestResponse r = await login('test@example.com', '1234567890');
+      expect(r.status, 200, reason: r.body);
+      expect(json(r)['meta'], <String, Object?>{'from': 'js', 'method': 'password'});
+      expect(json(r)['token'], isNotEmpty);
+      expect((json(r)['record']! as Map<String, Object?>)['username'], 'logged_in');
+      expect(js.app.findAuthRecordByEmail('clients', 'test@example.com').get('username'), 'logged_in');
+
+      expect((await login('test@example.com', 'magic')).status, 200);
+      expect(await js.run(r'$app.store().get("magic")'), 'test@example.com');
+      expect((await login('test@example.com', 'wrong')).status, 400);
+      expect((await login('blocked@example.com', 'x')).status, 403);
+
+      final String id = js.app.findAuthRecordByEmail('clients', 'test@example.com').id;
+      final TestResponse as = await send('POST', '/login-as/$id');
+      expect(as.status, 200, reason: as.body);
+      expect(json(as)['token'], isNotEmpty);
+      expect(json(as)['meta'], <String, Object?>{'from': 'js', 'method': 'js'});
+    },
+  );
+
+  // Every hook with a handler that reads all properties of its event.
+  const String everything = r'''
+    globalThis.seen = {};
+    const read = (v, depth) => {
+      if (v === null || typeof v !== "object" || depth === 0) return;
+      for (const k in v) {
+        let x;
+        try { x = v[k]; } catch (err) { throw new Error(`${v.constructor.name}.${k}: ${err}`); }
+        read(x, depth - 1);
+      }
+    };
+    for (const name of Object.keys(globalThis).filter((k) => /^on[A-Z]/.test(k))) {
+      globalThis[name]((e) => {
+        try { read(e, 2); } catch (err) { (seen.errors ??= []).push(`${name}: ${err}`); }
+        seen[name] = (seen[name] ?? 0) + 1;
+        return e.next();
+      });
+    }
+  ''';
+
+  requests('every event of the requests', everything, (JsApp js, Send send) async {
+    final Map<String, String> auth = <String, String>{
+      'Authorization': js.app.findAuthRecordByEmail('_superusers', 'test@example.com').newAuthToken(),
+    };
+    Future<Map<String, Object?>> ok(String method, String url, [Object? body]) async {
+      final TestResponse r = await send(method, url, body: body, headers: auth);
+      expect(r.status, anyOf(200, 204), reason: '$method $url: ${r.body}');
+      return r.body.startsWith('{') ? json(r) : <String, Object?>{};
+    }
+
+    const String demo2 = '/api/collections/demo2/records';
+    final Object? id = (await ok('POST', demo2, <String, Object?>{'title': 'abc'}))['id'];
+    await ok('GET', demo2);
+    await ok('GET', '$demo2/$id');
+    await ok('PATCH', '$demo2/$id', <String, Object?>{'title': 'def'});
+    await ok('DELETE', '$demo2/$id');
+    await ok('GET', '/api/collections');
+    final Object? collection = (await ok('POST', '/api/collections', <String, Object?>{'name': 'new_one', 'type': 'base'}))['id'];
+    await ok('GET', '/api/collections/$collection');
+    await ok('PATCH', '/api/collections/$collection', <String, Object?>{'name': 'new_two'});
+    await ok('DELETE', '/api/collections/$collection');
+    await ok('GET', '/api/settings');
+    await ok('PATCH', '/api/settings', <String, Object?>{
+      'meta': <String, Object?>{'appName': 'js'},
+      'batch': <String, Object?>{'enabled': true, 'maxRequests': 5, 'timeout': 3},
+    });
+    await ok('POST', '/api/batch', <String, Object?>{
+      'requests': <Object?>[
+        <String, Object?>{'method': 'POST', 'url': demo2, 'body': <String, Object?>{'title': 'batch'}},
+      ],
+    });
+    await ok('POST', '/api/files/token');
+    await ok('POST', '/api/collections/clients/auth-with-password', <String, Object?>{
+      'identity': 'test@example.com',
+      'password': '1234567890',
+    });
+    await ok('POST', '/api/collections/users/request-password-reset', <String, Object?>{'email': 'test@example.com'});
+    await ok('POST', '/api/collections/users/request-otp', <String, Object?>{'email': 'test@example.com'});
+
+    final Map<String, Object?> seen = (await js.run('seen'))! as Map<String, Object?>;
+    expect(seen['errors'], isNull);
+    expect(seen.keys, containsAll(<String>[
+      'onRecordsListRequest', 'onRecordViewRequest', 'onRecordCreateRequest', 'onRecordUpdateRequest', //
+      'onRecordDeleteRequest', 'onRecordEnrich', 'onRecordValidate', 'onRecordCreateExecute', 'onModelDelete',
+      'onRecordAfterDeleteSuccess', 'onCollectionsListRequest', 'onCollectionViewRequest', 'onCollectionCreateRequest',
+      'onCollectionUpdateRequest', 'onCollectionDeleteRequest', 'onCollectionAfterUpdateSuccess',
+      'onSettingsListRequest', 'onSettingsUpdateRequest', 'onSettingsReload', 'onBatchRequest', 'onFileTokenRequest',
+      'onRecordAuthWithPasswordRequest', 'onRecordAuthRequest', 'onRecordRequestPasswordResetRequest',
+      'onRecordRequestOTPRequest', 'onMailerSend',
+    ]));
+  });
+
+  late JsApp realtime;
+  ApiScenario(
+    name: 'the events of realtime',
+    method: 'GET',
+    url: '/api/realtime',
+    timeout: const Duration(milliseconds: 500),
+    testAppFactory: () async {
+      realtime = await testJsApp(
+        files: <String, String>{
+          'pb_hooks/main.pb.js': '''$everything
+            onRealtimeConnectRequest((e) => { seen.id = e.client.id(); return e.next(); });
+            onRealtimeMessageSend((e) => { e.message.data = e.message.name + ":js"; return e.next(); });
+          ''',
+        },
+      );
+      return realtime.app;
+    },
+    disableTestAppCleanup: true,
+    expectedStatus: 200,
+    expectedContent: <String>['PB_CONNECT:js'],
+    afterTestFunc: (TestApp app, _) async {
+      final Map<String, Object?> seen = (await realtime.run('seen'))! as Map<String, Object?>;
+      expect(seen['errors'], isNull);
+      expect(seen['id'], isNotEmpty);
+      expect(seen.keys, containsAll(<String>['onRealtimeConnectRequest', 'onRealtimeMessageSend']));
+    },
+  ).test();
+}

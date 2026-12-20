@@ -1,0 +1,18 @@
+# upstream file, then why there is nothing to port
+core/db_connect_nodefaultdriver.go Go build tag
+core/syscall.go Go build tag
+core/syscall_wasm.go Go build tag
+plugins/jsvm/internal/types/types.go generates types.d.ts, the file itself is shipped
+plugins/jsvm/internal/types/generated/embed.go Go embed
+tools/routine/routine.go goroutine helper
+tools/routine/routine_test.go goroutine helper
+plugins/jsvm/pool.go replaced by one engine per isolate with coroutines
+apis/api_error_aliases.go the same functions are in tools/router/error.dart
+core/db_builder.go core/db_connect.dart: WriteDb sends the reads to the read connection
+core/db_context_builder.go Dart has no Context
+tools/router/buffer_with_file.go Dox reads the body once and keeps it
+tools/router/rereadable_read_closer.go Dox reads the body once and keeps it
+tests/dynamic_stubs.go helper for the Go test binary
+tools/router/buffer_with_file_test.go Dox reads the body once and keeps it (no BufferWithFile in Dart)
+tools/router/rereadable_read_closer_test.go Dox reads the body once and keeps it (no RereadableReadCloser in Dart)
+tools/types/types_test.go tests types.Pointer, which has no Dart counterpart (every type can be nullable)
