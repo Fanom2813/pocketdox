@@ -22,6 +22,7 @@ PocketConfig(
 `Logger.listen()` and `Logger.addContext()` work too, also when the logger is off. The `source` (the `tag` of a
 listener) is `pocketbase`, and the attributes are in `data`.
 
+- Tokens and passwords in URLs are hidden, as `token=[REDACTED]`. Other attributes go out as they are.
 - Only logs of at least the level in the settings arrive, and then the `level` of `LoggerConfig` counts.
 - With a retention of 0 days nothing is saved, and requests are not logged at all.
 - In dev mode PocketBase prints its logs itself, so with the logger of Dox on they are there twice.

@@ -212,5 +212,15 @@ void main() {
     expect(find('Server started'), isNull);
   });
 
+  test('a URL in the logs of Dox has no secrets and no control characters', () async {
+    final List<LogEvent> events = <LogEvent>[];
+    Logger.listen(events.add);
+    addTearDown(() => Logger.removeListener(events.add));
+    await get('/from-hook?a=1&token=s3cret&b=%0A%1B[31mfake');
+    final LogEvent e = events.singleWhere((LogEvent e) => '${e.message}'.startsWith('GET /from-hook'));
+    expect(e.message, 'GET /from-hook?a=1&token=[REDACTED]&b=%0A%1B[31mfake');
+    expect('${e.data}', allOf(contains('token=[REDACTED]&b='), isNot(contains('s3cret'))));
+  });
+
   test('the app is in the container', () => expect(Dox().ioc.get<BaseApp>(), same(PocketProvider.app)));
 }

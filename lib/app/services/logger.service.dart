@@ -27,6 +27,13 @@ void splitLoggers() {
 }
 
 // (the data is in one field, because Dox drops the keys that it has itself, eg. the status of a request)
+// The terminal and log services are not the Dashboard: a URL can have the token of a file or a login, and characters
+// that control the terminal.
+final RegExp _secret = RegExp(r'([?&](?:token|code|state|password|secret|api_?key)=)[^&#\s]*', caseSensitive: false);
+final RegExp _control = RegExp(r'[\x00-\x1F\x7F-\x9F]');
+
+String _hideSecrets(String s) => s.replaceAllMapped(_secret, (Match m) => '${m[1]}[REDACTED]');
+
 void _toDox(Log l) {
   if (_isFromDox) return;
   final String level = switch (l.level) {
@@ -35,7 +42,12 @@ void _toDox(Log l) {
     < levelError => 'warn',
     _ => 'error',
   };
-  dox.Logger.log(level, l.message, l.data.isEmpty ? null : <String, Object?>{'data': l.data}, _tag);
+  final Map<String, Object?> data = <String, Object?>{
+    for (final MapEntry<String, Object?> e in l.data.entries)
+      e.key: e.value is String ? _hideSecrets(e.value! as String) : e.value,
+  };
+  final String message = _hideSecrets(l.message).replaceAllMapped(_control, (Match m) => Uri.encodeComponent(m[0]!));
+  dox.Logger.log(level, message, data.isEmpty ? null : <String, Object?>{'data': data}, _tag);
 }
 
 void _fromDox(BaseApp app, dox.LogEvent e) {
