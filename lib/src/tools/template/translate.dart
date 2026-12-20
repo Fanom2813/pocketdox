@@ -1,10 +1,12 @@
 // No upstream file: turns the actions of Go templates into the syntax of dox_view, which parses and runs them.
 // What dox_view writes itself (`{{ name }}`, `@if(...)`) stays as it is.
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:dox_view/dox_view.dart' show SafeString;
 
 import '../cast.dart' show formatValue;
+import '../html_entities.dart' show unescapeHtml;
 
 class TemplateException implements Exception {
   const TemplateException(this.message);
@@ -39,12 +41,12 @@ const String _unsafe = 'ZgotmplZ';
 
 String _text(Object? v) => v == null ? '' : formatValue(v);
 
-// (a slash could end a regexp)
-String _json(Object? v) => SafeString.json(v is SafeString ? v.value : v).value.replaceAll('/', r'\/');
+// (a slash could end a regexp or a comment, the others are for a template literal)
+String _json(Object? v) => SafeString.json(v is SafeString ? v.value : v).value.replaceAll('/', r'\/').replaceAll('`', r'\u0060').replaceAll(r'$', r'\u0024');
 
 String _jsString(Object? v) {
   final String s = _json(_text(v));
-  return s.substring(1, s.length - 1).replaceAll(r'\"', r'\u0022').replaceAll('`', r'\u0060').replaceAll(r'$', r'\u0024');
+  return s.substring(1, s.length - 1).replaceAll(r'\"', r'\u0022');
 }
 
 /// A part of the template that ends with `{{end}}`.
@@ -102,8 +104,10 @@ void translateTemplate(String name, String source, Map<String, String> templates
 
   // the next round starts where this one ends
   void checkRange(_Block block, int at) {
-    final Set<String> start = block.start.map(_signature).toSet();
-    if (!start.containsAll(block.html.map(_signature))) fail('{{range}} must end in the same place as it starts', at);
+    // (whether a slash starts a regexp may differ: the parts of a list start after `[` and end after `,`)
+    String place(String html) => _signature(html).replaceFirst(_slash, '');
+    final Set<String> start = block.start.map(place).toSet();
+    if (!start.containsAll(block.html.map(place))) fail('{{range}} must end in the same place as it starts', at);
   }
 
   for (final Match m in _action.allMatches(source)) {
@@ -365,6 +369,7 @@ const String _value = '\u0001';
 /// Where the text [html] ends: in `text`, a `comment`, a `tag`, an attribute, a `script` or a `style`. With the
 /// content of the attribute or script up to there, the quote and the name of the attribute.
 ({String kind, String content, String quote, String name}) _place(String html) {
+  html = html.replaceAll('\u0130', 'i'); // the only character that gets longer in lower case
   final String lower = html.toLowerCase();
   for (int i = lower.indexOf('<'); i >= 0; i = lower.indexOf('<', i)) {
     if (lower.startsWith('<!--', i)) {
@@ -400,7 +405,7 @@ const String _value = '\u0001';
     if ((tag == 'script' || tag == 'style') && lower[i + 1] != '/') {
       final int close = lower.indexOf('</$tag', end);
       if (close < 0) {
-        final bool isText = tag == 'script' && lower.substring(i, end).contains(RegExp('type\\s*=\\s*["\']?text/(?!javascript)'));
+        final bool isText = tag == 'script' && _isTextScript(lower.substring(name.end, end));
         return (kind: isText ? 'text' : tag, content: html.substring(end + 1), quote: '', name: isText ? 'script' : '');
       }
       i = close;
@@ -409,6 +414,17 @@ const String _value = '\u0001';
     i = end;
   }
   return (kind: 'text', content: '', quote: '', name: '');
+}
+
+final RegExp _attribute = RegExp(r'''([^\s"'=<>/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))''');
+final RegExp _textType = RegExp(r'^text/(?!(?:x-)?(?:java|ecma|live|j)script)[\w.+-]+$');
+
+/// Whether a script with these [attributes] is only text for the browser, like `type="text/template"`.
+bool _isTextScript(String attributes) {
+  for (final Match m in _attribute.allMatches(attributes)) {
+    if (m[1] == 'type') return _textType.hasMatch(unescapeHtml(m[2] ?? m[3] ?? m[4]!).split(';').first.trim());
+  }
+  return false;
 }
 
 /// The helper that makes a value safe between the text [html] and [after]. dox_view only knows the one for text.
@@ -427,7 +443,7 @@ String _helperFor(String html, String after) {
 
 /// The same for two texts when the values after them need the same helpers.
 String _signature(String html) {
-  final (:String kind, content: _, :String quote, :String name) = _place(html);
+  final (:String kind, :String content, :String quote, :String name) = _place(html);
   String helper(String after) {
     try {
       return _helperFor(html, after);
@@ -436,13 +452,24 @@ String _signature(String html) {
     }
   }
 
-  return <String>[kind, quote, name, helper(''), helper('"'), helper("'")].join('\n');
+  final String script = switch (kind) {
+    'script' => _scriptPlace(content),
+    'attr' when _isEvent(name) => _scriptPlace(unescapeHtml(content)),
+    _ => '',
+  };
+  return <String>[kind, quote, name, helper(''), helper('"'), helper("'"), script].join('\n');
 }
 
-String _attrHelper(String rawName, String value, String after) {
-  final String name = rawName.startsWith('data-') ? rawName.substring(5) : rawName;
+String _withoutData(String name) => name.startsWith('data-') ? name.substring(5) : name;
+
+bool _isEvent(String name) => _withoutData(name).startsWith('on');
+
+String _attrHelper(String rawName, String rawValue, String after) {
+  final String name = _withoutData(rawName);
+  // the browser reads `&quot;` as a quote
+  final String value = unescapeHtml(rawValue);
   if (name == '' || name == 'srcdoc') throw TemplateException('a value is not safe in the attribute "$rawName"');
-  if (name.startsWith('on')) return _inString(value, after) ? 'jsString' : 'js';
+  if (_isEvent(name)) return _inString(value, unescapeHtml(after.substring(0, min(after.length, 10)))) ? 'jsString' : 'js';
   if (name == 'style') return 'css';
   final String fixed = value.replaceAll(_value, '');
   if (name == 'content') return fixed.contains(RegExp(r'url\s*=\s*$', caseSensitive: false)) ? 'url' : 'attr';
@@ -451,18 +478,81 @@ String _attrHelper(String rawName, String value, String after) {
   if (fixed.contains(RegExp('@!?[A-Za-z]+\\s*(?:\\(|\$)|@(?:end|else)'))) {
     throw TemplateException('a value can not follow a tag of Dox in the URL of "$rawName"');
   }
-  if (fixed.trim() == '') return 'url';
+  if (fixed.trim().replaceAll(RegExp(r'[\x00-\x20]'), '') == '') return 'url';
   return fixed.contains(RegExp('[?#]')) ? 'query' : 'attr';
 }
 
-final RegExp _strings = RegExp(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`''');
+final RegExp _jsSpace = RegExp(
+  r'\s+|(?://|<!--|(?<=(?:^|[\n\r\u2028\u2029])\s*)-->)[^\n\r\u2028\u2029]*|/\*[\s\S]*?(?:\*/|$)',
+);
+final RegExp _jsQuoted = RegExp(r'''(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')''');
+final RegExp _jsTemplate = RegExp(r'(?:\\[\s\S]|\$(?!\{)|[^`\\$])*');
+final RegExp _jsRegexp = RegExp(r'/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/');
+final RegExp _jsWord = RegExp(r'[\w$]+|\+\+|--');
+final RegExp _beforeRegexp = RegExp(
+  r'^(?:|[-+.,<>=*%&|^?!~(\[:;{}/]|break|case|continue|delete|do|else|finally|in|instanceof|return|throw|try|typeof|void)$',
+);
+
+/// What [_scriptPlace] adds where a slash starts a regular expression.
+const String _slash = ' /';
+
+/// Where the script [js] ends: in `code`, a `comment` (with its start), `"` or `'` (just after the quote), or in a `part`
+/// of a string, a template literal or a `regexp`. The numbers are the open braces in each `${`.
+String _scriptPlace(String js) {
+  final List<int> braces = <int>[];
+  String last = ''; // the last token of the code
+  int at = 0;
+
+  // goes to the end of a template literal or to its next `${`. False when [js] ends before.
+  bool template() {
+    at = _jsTemplate.matchAsPrefix(js, at)!.end;
+    if (at == js.length || js[at] == r'\') return false;
+    last = js[at] == '`' ? '`' : '{';
+    if (last == '{') braces.add(0);
+    at += last == '{' ? 2 : 1;
+    return true;
+  }
+
+  while (at < js.length) {
+    final Match? space = _jsSpace.matchAsPrefix(js, at);
+    if (space != null) {
+      at = space.end;
+      final String s = space[0]!;
+      final bool block = s.startsWith('/*');
+      if (at == js.length && s.trim() != '' && !(block && s.length > 3 && s.endsWith('*/'))) {
+        return 'comment ${block ? '/*' : '//'} $braces${_beforeRegexp.hasMatch(last) ? _slash : ''}';
+      }
+      continue;
+    }
+    final String c = js[at];
+    Match? token;
+    if (c == '"' || c == "'") {
+      token = _jsQuoted.matchAsPrefix(js, at);
+      if (token == null) return at == js.length - 1 ? '$c $braces' : 'part $c $braces';
+    } else if (c == '/' && _beforeRegexp.hasMatch(last)) {
+      token = _jsRegexp.matchAsPrefix(js, at);
+      if (token == null) return 'regexp';
+    } else if (c == '`' || c == '}' && braces.isNotEmpty && braces.last == 0) {
+      if (c == '}') braces.removeLast();
+      at++;
+      if (!template()) return 'part ` $braces';
+      continue;
+    } else {
+      token = _jsWord.matchAsPrefix(js, at);
+      if (braces.isNotEmpty && (c == '{' || c == '}')) braces.last += c == '{' ? 1 : -1;
+    }
+    // (a slash after a string or a regexp divides)
+    last = c == '/' && token != null ? ')' : token?[0] ?? c;
+    at = token?.end ?? at + 1;
+  }
+  return 'code $braces${_beforeRegexp.hasMatch(last) ? _slash : ''}';
+}
 
 /// Whether a value after the script [before] is the whole content of a string. It throws when it is a part of one.
 bool _inString(String before, String after) {
-  final String line = before.substring(before.lastIndexOf('\n') + 1).replaceAll(_strings, '');
-  if (line.contains(RegExp(r'(?:^|[=(,:])\s*/(?![/*])[^/]*$'))) throw const TemplateException('a value can not be in a regular expression');
-  if ('`'.allMatches(before).length.isEven && !line.contains(RegExp('["\'`]'))) return false;
-  final String quote = before == '' ? '' : before[before.length - 1];
-  if (quote != '' && '"\''.contains(quote) && after.startsWith(quote)) return true;
+  final String place = _scriptPlace(before);
+  if (place.startsWith('co')) return false; // code or comment
+  if (place == 'regexp') throw const TemplateException('a value can not be in a regular expression');
+  if (!place.startsWith('part') && after.startsWith(place[0])) return true;
   throw const TemplateException('a value can not be a part of a string in a script, write "Hi " + {{.name}}');
 }
