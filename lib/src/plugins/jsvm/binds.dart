@@ -116,6 +116,15 @@ List<QueryFilter> queryFilters(Args a, int from) => <QueryFilter>[
 
 List<dbx.Expression?> expressions(Args a, int from) => <dbx.Expression?>[...a.restOf<dbx.Expression>(from)];
 
+/// Reads the value of [key] with [read]. The hash of a new password ("password:hash") is made on another isolate
+/// first, where Dart code that can not wait makes it on this one.
+FutureOr<Object?> _afterHash(Record r, String key, Object? Function() read) {
+  if (!key.endsWith(':hash')) return read();
+  final Object? raw = r.getRaw(key.substring(0, key.length - ':hash'.length));
+  final FutureOr<void> hashing = raw is PasswordFieldValue ? raw.ensureHash() : null;
+  return hashing is Future<void> ? hashing.then((_) => read()) : read();
+}
+
 /// All values of a record for js/api.js, with Dart objects only for new files.
 Map<String, Object?> recordSnapshot(Record r) => <String, Object?>{'id': r.id, ...r.fieldsData()};
 
@@ -221,9 +230,9 @@ final List<HostType<Object>> _types = <HostType<Object>>[
     'Record',
     pure: {
       ..._model<Record>(),
-      'get': (r, a) => r.get(a.str(0)),
+      'get': (r, a) => _afterHash(r, a.str(0), () => r.get(a.str(0))),
       'getRaw': (r, a) => r.getRaw(a.str(0)),
-      'getString': (r, a) => r.getString(a.str(0)),
+      'getString': (r, a) => _afterHash(r, a.str(0), () => r.getString(a.str(0))),
       'getBool': (r, a) => r.getBool(a.str(0)),
       'getInt': (r, a) => r.getInt(a.str(0)),
       'getInt64': (r, a) => r.getInt(a.str(0)),

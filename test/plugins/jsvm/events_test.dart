@@ -39,6 +39,77 @@ Map<String, Object?> json(TestResponse r) => jsonDecode(r.body) as Map<String, O
 
 void main() {
   requests(
+    'the hash of a new password can be read at once, and the isolate stays free',
+    r'''
+      routerAdd("GET", "/hash", (e) => {
+        const users = $app.findCollectionByNameOrId("users");
+        const r = new Record(users);
+        r.setPassword("first_password");
+        const first = r.getString("password:hash");
+        r.set("password", "second_password");
+        const second = r.get("password:hash");
+        const same = second === r.getString("password:hash");
+        const valid = [r.validatePassword("first_password"), r.validatePassword("second_password")];
+        r.setPassword("a".repeat(80));
+        return e.json(200, [first.startsWith("$2"), first !== second, same, valid, r.getString("password:hash")]);
+      });
+      routerAdd("GET", "/slow", (e) => {
+        const users = $app.findCollectionByNameOrId("users");
+        users.fields.getByName("password").cost = 12;
+        const r = new Record(users);
+        r.setPassword("first_password");
+        return e.json(200, r.getString("password:hash").startsWith("$2a$12$"));
+      });
+    ''',
+    (JsApp js, Send send) async {
+      expect(jsonDecode((await send('GET', '/hash')).body), <Object?>[
+        true,
+        true,
+        true,
+        <bool>[false, true],
+        '',
+      ]);
+
+      int ticks = 0;
+      final Stopwatch watch = Stopwatch()..start();
+      final Timer timer = Timer.periodic(const Duration(milliseconds: 10), (_) => ticks++);
+      expect((await send('GET', '/slow')).body, 'true');
+      timer.cancel();
+      // (a hash that is made in this isolate stops the timer for nearly all of the time)
+      expect(ticks * 10, greaterThan(watch.elapsedMilliseconds ~/ 3), reason: '$ticks ticks in ${watch.elapsed}');
+    },
+  );
+
+  requests(
+    'a password that a hook sets is checked, hashed and saved',
+    r'''
+      onRecordCreate((e) => {
+        e.record.setPassword(e.record.getString("name"));
+        e.record.set("name", e.record.getString("password:hash"));
+        e.next();
+      }, "users");
+    ''',
+    (JsApp js, Send send) async {
+      Record user(String name) => Record(js.app.findCollectionByNameOrId('users'))
+        ..set('name', name)
+        ..setEmail('$name@example.com')
+        ..setPassword('not_this_one');
+
+      await js.app.save(user('from_the_hook'));
+      final Record saved = js.app.findAuthRecordByEmail('users', 'from_the_hook@example.com');
+      expect(saved.getString('password:hash'), startsWith(r'$2'));
+      expect(saved.getString('password:hash'), saved.getString('name'));
+      expect(await saved.validatePassword('from_the_hook'), isTrue);
+      expect(await saved.validatePassword('not_this_one'), isFalse);
+
+      for (final String bad in <String>['short', 'a' * 80]) {
+        await expectLater(Future<void>.sync(() => js.app.save(user(bad))), throwsMessage(contains('password')));
+        expect(() => js.app.findAuthRecordByEmail('users', '$bad@example.com'), throwsException);
+      }
+    },
+  );
+
+  requests(
     'a write that returns rows waits for the lock',
     r'''
       routerAdd("GET", "/returning", (e) => {
