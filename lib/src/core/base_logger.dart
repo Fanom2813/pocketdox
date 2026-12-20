@@ -25,6 +25,9 @@ import 'log_printer.dart';
 /// in the BatchOptions.beforeAddFunc instead of the Logger.enabled() method.
 int _getLoggerMinLevel(App app) => app.isDev() ? -99999 : app.settings().logs.minLevel;
 
+/// Gets every log too, when it is set (see lib/app/services/logger.service.dart).
+void Function(log.Log log)? forwardLog;
+
 /// Returns the logger of [app] and binds its flush and cleanup.
 log.Logger initLogger(BaseApp app) {
   const Duration duration = Duration(seconds: 3);
@@ -52,6 +55,7 @@ log.Logger initLogger(BaseApp app) {
           // manually check the log level and skip if necessary
           if (l.level < app.settings().logs.minLevel) return false;
         }
+        forwardLog?.call(l);
         if (app.settings().logs.maxDays <= 0) return false;
         // Go has a ticker; a timer that only the first log of a batch starts costs nothing per log
         if (!stopped) {
@@ -174,8 +178,13 @@ DateTime _daysAgo(int days) {
   return DateTime.utc(now.year, now.month, now.day - days, now.hour, now.minute, now.second, now.millisecond);
 }
 
+/// An id that grows with the time: 8 characters of it and 7 random ones. SQLite adds it at the end of its index, which
+/// takes half the time of a random place.
+String _logId(DateTime time) =>
+    time.millisecondsSinceEpoch.toRadixString(36).padLeft(8, '0') + generateDefaultRandomId().substring(8);
+
 Log _model(log.Log l) => Log()
-  ..id = generateDefaultRandomId()
+  ..id = _logId(l.time)
   ..level = l.level
   ..message = l.message
   ..data = l.data

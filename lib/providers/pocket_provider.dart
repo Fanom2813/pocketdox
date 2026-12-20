@@ -6,6 +6,7 @@ import 'package:dox_core/dox_core.dart' as dox;
 
 import 'package:pocketdox/app/http/middleware/body_limit.middleware.dart' show useBodyLimitsOf;
 import 'package:pocketdox/app/services/installer.service.dart';
+import 'package:pocketdox/app/services/logger.service.dart';
 import 'package:pocketdox/config/serve.dart';
 import 'package:pocketdox/routes/pocket_router.dart';
 import 'package:pocketdox/src/core/base.dart';
@@ -68,6 +69,7 @@ class PocketProvider extends dox.DoxProvider {
     final BaseApp app = _app = _primaryApp ?? await _newApp();
     dox.Dox().ioc.instance<BaseApp>(app);
     useBodyLimitsOf(app);
+    joinLoggers(app);
 
     final ServeEvent event = ServeEvent()
       ..app = app
@@ -134,6 +136,7 @@ class PocketProvider extends dox.DoxProvider {
       (TerminateEvent e) => e.app.clearBootstrap(),
     );
     await (app.isLeader ? stop() : app.follow(stop));
+    splitLoggers();
   }
 }
 

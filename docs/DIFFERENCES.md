@@ -34,7 +34,8 @@ Everything else is meant to behave the same. Each point below was found by compa
 
 ## Scripts
 
-New features are in [hooks.md](hooks.md), [websockets.md](websockets.md) and [scheduler.md](scheduler.md). These parts of PocketBase are different:
+New features are in [hooks.md](hooks.md), [websockets.md](websockets.md), [scheduler.md](scheduler.md) and
+[logging.md](logging.md). These parts of PocketBase are different:
 
 - A changed hook file is loaded without a restart, so `onBootstrap` and `onServe` do not run again.
 - `$app.reloadCachedCollections()` and `$app.reloadSettings()` inside of a transaction: the other threads reload after
@@ -58,6 +59,7 @@ New features are in [hooks.md](hooks.md), [websockets.md](websockets.md) and [sc
 
 ## Dart
 
+- The ids of logs start with their time, so that they are written faster. They look like the random ones of PocketBase.
 - `app.onSettingsReload()`, `app.onBootstrap()`, `app.onBootstrapClear()` and `app.onTerminate()` run in every isolate,
   because each has its own objects. Use `e.app.isLeader` for work that
   must happen once. In a script they run once, as in PocketBase.

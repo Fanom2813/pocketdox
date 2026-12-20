@@ -7,8 +7,7 @@ import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/log_model.dart' as core;
 import 'package:pocketdox/src/core/log_printer.dart';
-import 'package:pocketdox/src/tools/logger/batch_handler.dart';
-import 'package:pocketdox/src/tools/logger/log.dart' as logger;
+import 'package:pocketdox/src/tools/logger/logger.dart' as logger;
 import 'package:test/test.dart';
 
 typedef _BaseAppLoggerLevelDevPrint = ({
@@ -90,11 +89,7 @@ void main() {
         for (final int l in s.levels) {
           app.logger().log(l, 'test');
         }
-        final Object handler = app.logger().handler;
-        if (handler is! BatchHandler) {
-          fail('Expected BatchHandler, got $handler');
-        }
-        await handler.writeAll(block: true); // Go: ctx with logger.BlockKey
+        await app.logger().handler.writeAll(block: true); // Go: ctx with logger.BlockKey
 
         // check persisted log levels
         if (s.persistedLevels.length != persistedLevels.length) {

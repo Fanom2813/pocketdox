@@ -426,12 +426,7 @@ void main() {
         // silence the startup query logs of the dev mode
         await IOOverrides.runZoned(app.bootstrap, stdout: _SilentStdout.new);
 
-        final LogHandler handler = app.logger().handler;
-        expect(
-          handler,
-          isA<BatchHandler>(),
-          reason: 'Expected BatchHandler, got $handler',
-        );
+        final BatchHandler handler = app.logger().handler;
 
         app.settings().logs.minLevel = s.level;
 

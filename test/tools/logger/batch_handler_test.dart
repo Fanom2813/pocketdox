@@ -18,7 +18,8 @@ void _checkLogMessages(List<String> expected, List<Log> logs) {
   }
 }
 
-LogRecord _record(int level, String message) => LogRecord(DateTime.now(), level, message);
+Log _record(int level, String message, [Map<String, Object?> data = const <String, Object?>{}]) =>
+    Log(time: DateTime.now(), level: level, message: message, data: data);
 
 void main() {
   test('NewBatchHandlerDefaults', () {
@@ -64,9 +65,9 @@ void main() {
   group('BatchHandlerWithAttrsAndWithGroup', () {
     final BatchHandler h0 = BatchHandler(BatchOptions(writeFunc: (List<Log> logs, bool block) {}));
 
-    final BatchHandler h1 = h0.withAttrs(<Attr>[const Attr('test1', 1)]);
+    final BatchHandler h1 = h0.withAttrs(<String, Object?>{'test1': 1});
     final BatchHandler h2 = h1.withGroup('h2_group');
-    final BatchHandler h3 = h2.withAttrs(<Attr>[const Attr('test2', 2)]);
+    final BatchHandler h3 = h2.withAttrs(<String, Object?>{'test2': 2});
 
     final List<(String, BatchHandler, BatchHandler?, String, int)> scenarios = <(String, BatchHandler, BatchHandler?, String, int)>[
       ('h0', h0, null, '', 0),
@@ -167,15 +168,15 @@ void main() {
       writeFunc: (List<Log> logs, bool block) {},
     ));
 
-    final BatchHandler h1 = h0.withAttrs(<Attr>[const Attr('a', 1), const Attr('b', '123')]);
+    final BatchHandler h1 = h0.withAttrs(<String, Object?>{'a': 1, 'b': '123'});
 
-    final BatchHandler h2 = h1.withGroup('sub').withAttrs(<Attr>[
-      const Attr('c', 3),
-      const Attr('d', <String, Object?>{'d.1': 1}),
-      const Attr('e', MessageException('example error')),
-    ]);
+    final BatchHandler h2 = h1.withGroup('sub').withAttrs(<String, Object?>{
+      'c': 3,
+      'd': <String, Object?>{'d.1': 1},
+      'e': MessageException('example error'),
+    });
 
-    final LogRecord record = LogRecord(DateTime.now(), levelInfo, 'hello', <Attr>[const Attr('name', 'test')]);
+    final Log record = _record(levelInfo, 'hello', <String, Object?>{'name': 'test'});
 
     await h0.handle(record);
     await h1.handle(record);
@@ -187,10 +188,10 @@ void main() {
       'a': validationErr,
       'b': const MessageException('plain'),
     });
-    final LogRecord errorsRecord = LogRecord(DateTime.now(), levelError, 'details', <Attr>[
-      Attr('validation.Errors', validationErrors()),
-      Attr('wrapped_validation.Errors', MessageException('wrapped: ${validationErrors()}', validationErrors())),
-      Attr('map[string]any', <String, Object?>{
+    final Log errorsRecord = _record(levelError, 'details', <String, Object?>{
+      'validation.Errors': validationErrors(),
+      'wrapped_validation.Errors': MessageException('wrapped: ${validationErrors()}', validationErrors()),
+      'map[string]any': <String, Object?>{
         'a': validationErr,
         'b': const MessageException('plain'),
         'c': 'test_any',
@@ -198,17 +199,17 @@ void main() {
           'nestedA': const ValidationError('nested_code', 'nested_message'),
           'nestedB': const MessageException('nested_plain'),
         },
-      }),
-      Attr('map[string]error', <String, Object?>{
+      },
+      'map[string]error': <String, Object?>{
         'a': validationErr,
         'b': const MessageException('plain'),
-      }),
-      Attr('map[string]validation.Error', <String, Object?>{
+      },
+      'map[string]validation.Error': <String, Object?>{
         'a': validationErr,
         'b': null,
-      }),
-      const Attr('plain_error', MessageException('plain')),
-    ]);
+      },
+      'plain_error': MessageException('plain'),
+    });
     await h0.handle(errorsRecord);
 
     final List<String> expected = <String>[

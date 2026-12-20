@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:pocketdox/pocketdox.dart' hide Route, Router, RouterGroup;
 import 'package:pocketdox/pocketdox.dart' as pb show Router;
 import 'package:pocketdox/src/http/dox_routes.dart';
-import 'package:pocketdox/src/tools/dbx/dbx.dart' show NoRowsException;
+import 'package:pocketdox/src/tools/dbx/dbx.dart' show NoRowsException, QueryRows, hashExp;
 import 'package:pocketdox/src/tools/validation/validation.dart' show ValidationError, ValidationErrors;
 import 'package:test/test.dart';
 
@@ -44,6 +44,10 @@ class _ApiRouter extends Router {
   void register() {
     Route.get('/posts', _PostController.index);
     Route.get('/posts/{id}', _PostController.show);
+    Route.get('/log', (DoxRequest req) {
+      Logger.warn('from a controller', <String, Object?>{'id': 5}, 'billing');
+      return 'ok';
+    });
     Route.get('/health', (DoxRequest req) => 'my own health');
     Route.get('/fail/{kind}', (DoxRequest req) => throw _failures[req.param['kind']]!);
   }
@@ -169,6 +173,43 @@ void main() {
       const PocketExceptionHandler().report(error, StackTrace.empty);
     }
     expect(reported, <Object>[_failures['exception']!, _failures['bug']!]);
+  });
+
+  test('the logs of both are in both loggers', () async {
+    final List<LogEvent> events = <LogEvent>[];
+    Logger.listen(events.add);
+    addTearDown(() => Logger.removeListener(events.add));
+    final BaseApp app = PocketProvider.app;
+    app.logger().error('from a hook', <Object?>['status', 400]);
+    app.logger().debug('hidden');
+    await get('/api/log');
+    await get('/api/fail/bug');
+    Logger.info('Server started', null, 'server');
+    expect(
+      <Object?>[
+        for (final LogEvent e in events)
+          if (e.tag == 'pocketbase' && !'${e.message}'.startsWith('GET ')) (e.level, e.message, '${e.data}'),
+      ],
+      <Object?>[('error', 'from a hook', '{data: {status: 400}}')],
+    );
+
+    await app.logger().handler.writeAll(block: true);
+    Log? find(String message) {
+      final QueryRows r = app.logQuery().andWhere(hashExp(<String, Object?>{'message': message})).rows();
+      return r.isEmpty ? null : Log.fromRow(r[0]);
+    }
+
+    expect(find('from a hook')?.data, <String, Object?>{'status': 400});
+    // (the id starts with the time, in the format of the other ids)
+    expect(find('from a hook')?.id, matches(RegExp(r'^[a-z0-9]{15}$')));
+    expect(
+      int.parse(find('from a hook')!.id.substring(0, 8), radix: 36),
+      DateTime.parse('${find('from a hook')!.created}').millisecondsSinceEpoch,
+    );
+    expect(find('from a controller')?.level, 4);
+    expect(find('from a controller')?.data, <String, Object?>{'source': 'billing', 'id': 5});
+    expect(find('Bad state: secret')?.data, <String, Object?>{'source': 'error'}, reason: 'the error of a controller');
+    expect(find('Server started'), isNull);
   });
 
   test('the app is in the container', () => expect(Dox().ioc.get<BaseApp>(), same(PocketProvider.app)));

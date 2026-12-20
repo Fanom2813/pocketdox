@@ -49,6 +49,7 @@ Dox does the work where the answer to the client stays the one of PocketBase.
 | bcrypt, background work (`Dox().compute`), AES-GCM, JSON writing (`JsonWritable`) | Dox |
 | Email | `dox_mailer`, behind the mailer classes of PocketBase (`lib/src/tools/mailer`) |
 | Cron | `dox_scheduler` reads the expressions and runs the jobs, behind the `Cron` of PocketBase (`lib/src/tools/cron`). Ours are the macros, the stricter syntax, and jobs that are added to one isolate later (`lib/src/core/cron_share.dart`). All methods of Dox tasks work too, see [scheduler.md](scheduler.md) |
+| Logs | Ours is the logger of PocketBase (`lib/src/tools/logger`): levels are numbers, attributes can be grouped, and the logs go into the database. The `Logger` of Dox only writes lines. The two are joined, see [logging.md](logging.md) |
 | Time zones | The `timezone` package, which `dox_scheduler` uses too. Its data needs about 25 MB in an isolate that uses a named zone |
 | S3 | The signature is from `dox_storage`, the rest is our own |
 

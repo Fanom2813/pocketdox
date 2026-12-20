@@ -13,7 +13,7 @@ import '../native/shared.dart';
 import '../tools/cron/cron.dart';
 import '../tools/dbx/dbx.dart';
 import '../tools/filesystem/filesystem.dart' as filesystem;
-import '../tools/logger/logger.dart' show Attr, Log, LogHandler, LogRecord, Logger;
+import '../tools/logger/logger.dart' show BatchHandler, BatchOptions, Log, Logger;
 import '../tools/mailer/mailer.dart' as mailer;
 import '../tools/store/store.dart';
 import '../tools/subscriptions/subscriptions.dart';
@@ -524,30 +524,17 @@ class BaseApp with AppHooks {
 }
 
 
-final Logger _defaultLogger = Logger(_TerminalHandler());
-
-class _TerminalHandler implements LogHandler {
-  @override
-  bool enabled(int level) => level >= 0;
-
-  @override
-  void handle(LogRecord record) => stderr.write(
-    formatLog(
-      Log(
-        time: record.time,
-        level: record.level,
-        message: record.message,
-        data: <String, Object?>{for (final Attr a in record.attrs) a.key: a.value?.toString()},
-      ),
+final Logger _defaultLogger = Logger(
+  BatchHandler(
+    BatchOptions(
+      beforeAddFunc: (Log log) {
+        stderr.write(formatLog(log));
+        return false;
+      },
+      writeFunc: (_, _) {},
     ),
-  );
-
-  @override
-  LogHandler withAttrs(List<Attr> attrs) => this;
-
-  @override
-  LogHandler withGroup(String name) => this;
-}
+  ),
+);
 
 final RegExp _placeholder = RegExp(r"'(?:[^']|'')*'|`[^`]*`|\?");
 
