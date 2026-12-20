@@ -229,9 +229,17 @@ void main() {
     final List<LogEvent> events = <LogEvent>[];
     Logger.listen(events.add);
     addTearDown(() => Logger.removeListener(events.add));
-    await get('/from-hook?a=1&token=s3cret&b=%0A%1B[31mfake');
+    await get('/from-hook?a=1&token=x%26s3cret&b=%0A%1B%5B31mfake');
+    PocketProvider.app.logger().error('nested', <Object?>[
+      'request',
+      <String, Object?>{
+        'headers': <String, Object?>{'Authorization': 's3cret'},
+        'subscriptions': <String>['demo/*?options={"query": {"a": "s3cret"}}'],
+      },
+    ]);
+    expect('${events.last.data}', allOf(contains('REDACTED'), contains('demo/*?options='), isNot(contains('s3cret'))));
     final LogEvent e = events.singleWhere((LogEvent e) => '${e.message}'.startsWith('GET /from-hook'));
-    expect(e.message, 'GET /from-hook?a=1&token=[REDACTED]&b=%0A%1B[31mfake');
+    expect(e.message, 'GET /from-hook?a=1&token=[REDACTED]&b=%0A%1B%5B31mfake');
     expect('${e.data}', allOf(contains('token=[REDACTED]&b='), isNot(contains('s3cret'))));
   });
 

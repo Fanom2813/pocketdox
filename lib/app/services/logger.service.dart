@@ -29,10 +29,19 @@ void splitLoggers() {
 // (the data is in one field, because Dox drops the keys that it has itself, eg. the status of a request)
 // The terminal and log services are not the Dashboard: a URL can have the token of a file or a login, and characters
 // that control the terminal.
-final RegExp _secret = RegExp(r'([?&](?:token|code|state|password|secret|api_?key)=)[^&#\s]*', caseSensitive: false);
+final RegExp _secret = RegExp(r'([?&](?:token|code|state|password|secret|api_?key)=)[^&#\s]*|([?&]options=).*', caseSensitive: false);
+final RegExp _secretKey = RegExp('password|secret|token|authorization|cookie|api[-_]?key', caseSensitive: false);
 final RegExp _control = RegExp(r'[\x00-\x1F\x7F-\x9F]');
 
-String _hideSecrets(String s) => s.replaceAllMapped(_secret, (Match m) => '${m[1]}[REDACTED]');
+Object? _hideSecrets(Object? v) => switch (v) {
+  String() => v.replaceAllMapped(_secret, (Match m) => '${m[1] ?? m[2]}[REDACTED]'),
+  Map<String, Object?>() => <String, Object?>{
+    for (final MapEntry<String, Object?> e in v.entries)
+      e.key: _secretKey.hasMatch(e.key) ? '[REDACTED]' : _hideSecrets(e.value),
+  },
+  Iterable<Object?>() => v.map(_hideSecrets).toList(),
+  _ => v,
+};
 
 void _toDox(Log l) {
   if (_isFromDox) return;
@@ -42,11 +51,10 @@ void _toDox(Log l) {
     < levelError => 'warn',
     _ => 'error',
   };
-  final Map<String, Object?> data = <String, Object?>{
-    for (final MapEntry<String, Object?> e in l.data.entries)
-      e.key: e.value is String ? _hideSecrets(e.value! as String) : e.value,
-  };
-  final String message = _hideSecrets(l.message).replaceAllMapped(_control, (Match m) => Uri.encodeComponent(m[0]!));
+  final Map<String, Object?> data = _hideSecrets(l.data)! as Map<String, Object?>;
+  // (the message of a request has the decoded URL, where the end of a secret can not be seen)
+  final Object? text = data['type'] == 'request' ? '${data['method']} ${data['url']}' : _hideSecrets(l.message);
+  final String message = '$text'.replaceAllMapped(_control, (Match m) => Uri.encodeComponent(m[0]!));
   dox.Logger.log(level, message, data.isEmpty ? null : <String, Object?>{'data': data}, _tag);
 }
 
