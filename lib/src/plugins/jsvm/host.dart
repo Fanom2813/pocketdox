@@ -458,18 +458,6 @@ class ScriptHost {
     for (final Object? op in ops) {
       final List<Object?> m = op! as List<Object?>;
       final int target = m[0]! as int, result = m[3]! as int;
-      // the usual call, `record.set(key, value)`: the same as the table of the Record type, with no Args, no lookups
-      // of the type and of the method, and no result (a value that is still waiting for its object takes the way below)
-      if (result == 0 && !_pending && target != 0 && m[1] == 'set') {
-        final Object? o = _objects[target], args = m[2];
-        if (o is Record && args is List<Object?> && args.length == 2) {
-          final Object? key = args[0];
-          if (key is String) {
-            o.set(key, args[1]);
-            continue;
-          }
-        }
-      }
       final FutureOr<Object?> r = _call(
         target == 0 ? null : _object(target),
         m[1]! as String,
