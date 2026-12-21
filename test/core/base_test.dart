@@ -100,6 +100,20 @@ void main() {
     expect(app.hasModelHooks(), isTrue);
   });
 
+  test('the stop writes every queued log before the db is closed', () async {
+    final Directory dir = _newDataDir();
+    final BaseApp app = BaseApp(BaseAppConfig(dataDir: dir.path));
+    addTearDown(app.clearBootstrap);
+    await app.bootstrap();
+    // two full batches go to the background, and a rest waits in the queue
+    for (int i = 0; i < 450; i++) {
+      app.logger().warn('log $i');
+    }
+    await app.clearBootstrap();
+    await app.bootstrap();
+    expect(app.countLogs(), 450);
+  });
+
   test('BaseAppBootstrap', () async {
     final Directory dir = _newDataDir();
     final BaseApp app = BaseApp(BaseAppConfig(dataDir: dir.path));

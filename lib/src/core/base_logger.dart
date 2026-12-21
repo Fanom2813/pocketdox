@@ -34,6 +34,8 @@ log.Logger initLogger(BaseApp app) {
   bool stopped = false;
   Timer? timer;
   late final log.BatchHandler handler;
+  // the writes that nobody waits for; the flush before the stop waits for them, as the db is closed after it
+  final Set<Future<void>> pending = <Future<void>>{};
 
   Future<void> writeLogs(List<log.Log> logs) async {
     if (!app.isBootstrapped() || app.settings().logs.maxDays == 0) return;
@@ -74,7 +76,8 @@ log.Logger initLogger(BaseApp app) {
         // (https://github.com/pocketbase/pocketbase/discussions/7836)
         final Future<void> write = writeLogs(logs);
         if (block) return write;
-        unawaited(write);
+        pending.add(write);
+        unawaited(write.whenComplete(() => pending.remove(write)));
       },
     ),
   );
@@ -88,7 +91,12 @@ log.Logger initLogger(BaseApp app) {
         timer?.cancel();
         timer = null;
         // extra precaution in case the hook was manually triggered while inside aux db transaction
-        await handler.writeAll(block: e.app.auxTx == null);
+        final bool canWait = e.app.auxTx == null;
+        await handler.writeAll(block: canWait);
+        // (a wait for the write gate can take a while, but not forever)
+        if (canWait && pending.isNotEmpty) {
+          await Future.wait(pending.toList()).timeout(const Duration(seconds: 15), onTimeout: () => const <void>[]);
+        }
         await e.next();
       },
       priority: -999,

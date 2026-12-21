@@ -267,6 +267,28 @@ void main() {
     }
   });
 
+  test('no logs retention stops the activity logs of every isolate', () async {
+    Future<void> patch(Map<String, Object?> logs) async =>
+        expect((await clients[0].send('PATCH', '/api/settings', body: <String, Object?>{'logs': logs})).$1, 200);
+    await patch(<String, Object?>{'maxDays': 0});
+    try {
+      for (final _Client c in clients) {
+        await c.send('GET', '/isolate'); // (reloads the settings of its isolate)
+      }
+      await Future<void>.delayed(const Duration(seconds: 4)); // (the logs of before are written or dropped)
+      final int before = app.countLogs();
+      for (int i = 0; i < 5; i++) {
+        for (final _Client c in clients) {
+          await c.send('GET', '/api/settings');
+        }
+      }
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(app.countLogs(), before);
+    } finally {
+      await patch(<String, Object?>{'maxDays': 5});
+    }
+  });
+
   for (final String query in <String>['', '?tx']) {
     test('caches that a hook reloads are reloaded in every isolate$query', () async {
       for (int i = 0; i < _count; i++) {
