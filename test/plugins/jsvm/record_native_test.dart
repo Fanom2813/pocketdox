@@ -296,6 +296,5 @@ void main() {
     (JsApp js, Send send) async {
       expect(body(await send('GET', '/missing')), <String, Object?>{'stored': true, 'fresh': true});
     },
-    skip: 'Record.get of a missing field gives undefined, PocketBase (goja) gives null',
   );
 }
