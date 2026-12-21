@@ -47,7 +47,7 @@ Router<RequestEvent> newRouter(App app) {
 
   apiRoutes(pbRouter.group('/api'));
 
-  bindRealtimeEvents(app);
+  app.bindSystemModelHooks(() => bindRealtimeEvents(app));
   bindUIExtensions(app);
   bindRateLimitersCleanup(app);
 

@@ -305,17 +305,18 @@ class WriteDb implements DbExecutor {
   /// The token of the gate while this connection holds it.
   int _token = 0;
 
-  /// Takes the gate: a short wait of the thread, then a wait of the event loop.
-  FutureOr<void> _enter() {
-    if (_gate < 0 || (_token = gateAcquire(_gate, 1000)) != 0) return null;
-    return _enterLater();
+  /// Takes the gate: a short wait of the thread, then a wait of the event loop. A [background] write (the logs) never
+  /// stops the thread, because requests are served by it: it waits only on the event loop.
+  FutureOr<void> _enter({bool background = false}) {
+    if (_gate < 0 || (_token = gateAcquire(_gate, background ? 0 : 1000)) != 0) return null;
+    return _enterLater(background);
   }
 
-  Future<void> _enterLater() async {
+  Future<void> _enterLater(bool background) async {
     final Stopwatch w = Stopwatch()..start();
-    while ((_token = gateAcquire(_gate, 1000)) == 0) {
+    while ((_token = gateAcquire(_gate, background ? 0 : 1000)) == 0) {
       if (w.elapsed >= lockTimeout) throw DbError.locked();
-      await Future<void>.delayed(const Duration(milliseconds: 1));
+      await Future<void>.delayed(Duration(milliseconds: background ? 2 : 1));
     }
   }
 
@@ -420,7 +421,7 @@ class WriteDb implements DbExecutor {
 
   /// Runs [fn] in a transaction. The write lock is taken at the start, so a transaction never fails
   /// half way because of another writer.
-  Future<T> transaction<T>(FutureOr<T> Function(DbExecutor tx) fn) async {
+  Future<T> transaction<T>(FutureOr<T> Function(DbExecutor tx) fn, {bool background = false}) async {
     if (_busy) {
       await _wait();
     } else {
@@ -428,7 +429,7 @@ class WriteDb implements DbExecutor {
     }
     bool entered = false;
     try {
-      await _enter();
+      await _enter(background: background);
       entered = true;
       await _retry(() => _conn.execute('BEGIN IMMEDIATE', const <Object?>[]));
       final _Tx tx = _Tx(_conn);

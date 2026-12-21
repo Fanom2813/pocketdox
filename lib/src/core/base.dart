@@ -193,7 +193,7 @@ class BaseApp with AppHooks {
   late final Builder? _mainTxDB = mainTx == null ? null : Builder(mainTx!);
   late final Builder? _auxTxDB = auxTx == null ? null : Builder(auxTx!);
 
-  late final int _systemModelHooks;
+  int _systemModelHooks = 0;
 
   int _countModelHooks() =>
       hooks.onModelValidate.length() +
@@ -201,6 +201,14 @@ class BaseApp with AppHooks {
       hooks.onModelCreateExecute.length() +
       hooks.onModelAfterCreateSuccess.length() +
       hooks.onModelAfterCreateError.length();
+
+  /// Runs [bind], which binds create hooks that belong to the app itself (not to the user), and does not count them in
+  /// [hasModelHooks]. Without it the activity logs would always take the slow path through the model save.
+  void bindSystemModelHooks(void Function() bind) {
+    final int before = _countModelHooks();
+    bind();
+    _systemModelHooks += _countModelHooks() - before;
+  }
 
   /// Reports whether there are create hooks besides the ones of the app itself.
   bool hasModelHooks() => _countModelHooks() != _systemModelHooks;

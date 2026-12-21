@@ -209,4 +209,4 @@ Future<void> _insertLogs(App app, List<log.Log> logs) => app.writeDb(aux: true).
       <Object?>[r['id'], '${r['created']}', r['level'], r['message'], r['data']],
     );
   }
-});
+}, background: true);

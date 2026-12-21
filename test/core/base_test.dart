@@ -8,6 +8,7 @@ import 'package:pocketdox/src/core/db_connect.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';
 import 'package:pocketdox/src/tools/filesystem/filesystem.dart' as filesystem;
+import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/hook/tagged.dart';
 import 'package:pocketdox/src/tools/logger/logger.dart';
 import 'package:pocketdox/src/tools/mailer/mailer.dart';
@@ -86,6 +87,17 @@ void main() {
       reason: 'expected SubscriptionsBroker to be set, got nil',
     );
     expect(app.cron(), isNotNull, reason: 'expected Cron to be set, got nil');
+  });
+
+  test('bindSystemModelHooks does not count as a user hook', () {
+    final BaseApp app = _newBaseApp();
+    expect(app.hasModelHooks(), isFalse);
+    app.bindSystemModelHooks(
+      () => app.onModelAfterCreateSuccess().bind(Handler<ModelEvent>(func: (ModelEvent e) => e.next())),
+    );
+    expect(app.hasModelHooks(), isFalse);
+    app.onModelAfterCreateSuccess().bind(Handler<ModelEvent>(func: (ModelEvent e) => e.next()));
+    expect(app.hasModelHooks(), isTrue);
   });
 
   test('BaseAppBootstrap', () async {
