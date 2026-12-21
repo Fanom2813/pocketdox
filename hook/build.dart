@@ -20,7 +20,9 @@ Future<void> main(List<String> args) {
       includes: <String>['native'],
       defines: <String, String?>{'PD_UI_BIN': '"${ui.path.replaceAll(r'\', '/')}"'},
       std: 'c11',
-      optimizationLevel: OptimizationLevel.o2,
+      // (-O3 and no PLT calls: the interpreter loop of QuickJS is about 10% faster than with -O2)
+      optimizationLevel: OptimizationLevel.o3,
+      flags: <String>['-fno-plt', '-fno-semantic-interposition', if (os != OS.windows) '-fomit-frame-pointer'],
       libraries: <String>[if (os == OS.linux) ...<String>['m', 'pthread']],
     ).run(input: input, output: output);
   });

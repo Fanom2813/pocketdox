@@ -128,6 +128,38 @@ void main() {
   );
 
   requests(
+    'a handler that ends with return e.next() keeps the order of the handlers, and its errors',
+    r'''
+      const order = [];
+      routerUse((e) => { order.push("a"); return e.next(); });
+      routerUse(function (e) { order.push("b"); e.response.header().set("X-B", "1"); return e.next(); });
+      routerUse((e) => { order.push("c"); const r = e.next(); order.push("c-after"); return r; });
+      routerUse((e) => e.next());
+      routerUse((e) => { try { return e.next(); } catch (err) { if (!e.request.url.query().get("catch")) throw err; return e.json(200, "caught " + err.message); } });
+      routerUse((e) => { if (e.request.url.query().get("stop")) return e.json(200, "stopped"); return e.next(); });
+      routerAdd("GET", "/order", (e) => { order.push("route"); return e.json(200, order.splice(0)); });
+      routerAdd("GET", "/fail", (e) => { throw new BadRequestError("boom"); });
+    ''',
+    (JsApp js, Send send) async {
+      expect(
+        jsonDecode((await send('GET', '/order')).body),
+        <Object?>['a', 'b', 'c', 'route'],
+      );
+      // (the code after next() of the third handler ran after the route, in the request before)
+      expect(
+        jsonDecode((await send('GET', '/order')).body),
+        <Object?>['c-after', 'a', 'b', 'c', 'route'],
+      );
+      expect((await send('GET', '/order?stop=1')).body, '"stopped"');
+      expect((await send('GET', '/fail?catch=1')).body, '"caught Boom."');
+      // (the error goes through the handlers that end with return e.next())
+      final TestResponse failed = await send('GET', '/fail');
+      expect(failed.status, 400);
+      expect(json(failed)['message'], 'Boom.');
+    },
+  );
+
+  requests(
     'a middleware can change the address and the headers',
     r'''
       routerUse((e) => {

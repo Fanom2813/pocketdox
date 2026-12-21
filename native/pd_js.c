@@ -94,6 +94,7 @@ typedef struct {
   uint32_t ops_count;
   int wire; // the encoder is running
   JSClassID marker_class;
+  JSValue state_tpl;
   JSAtom a_toJSON, a_state, a_tick, a_props, a_snap, a_snapTick, a_group, a_o, a_i, a_v, a_lon, a_lat, a_m, a_s;
   JSValue b_bytes, b_proto, b_wrap, b_fn, b_group, b_decoders; // see __bind
   struct { char *name; size_t n; JSValue proto; } *types;
@@ -754,12 +755,24 @@ static JSValue pd_state(JSContext *ctx, PdJs *p, JSValueConst o) {
   JSValue st = JS_GetProperty(ctx, o, p->a_state);
   if (JS_IsObject(st)) return st;
   JS_FreeValue(ctx, st);
-  st = JS_NewObject(ctx);
-  JS_SetProperty(ctx, st, p->a_tick, JS_NewInt32(ctx, -1));
-  JS_SetProperty(ctx, st, p->a_props, JS_NULL);
-  JS_SetProperty(ctx, st, p->a_snap, JS_NULL);
-  JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt32(ctx, -1));
-  JS_SetProperty(ctx, st, p->a_group, JS_NULL);
+  // (every state has the same five properties: the objects are made from the shape of the first one)
+  if (JS_IsUndefined(p->state_tpl)) {
+    p->state_tpl = JS_NewObject(ctx);
+    JS_SetProperty(ctx, p->state_tpl, p->a_tick, JS_NewInt32(ctx, -1));
+    JS_SetProperty(ctx, p->state_tpl, p->a_props, JS_NULL);
+    JS_SetProperty(ctx, p->state_tpl, p->a_snap, JS_NULL);
+    JS_SetProperty(ctx, p->state_tpl, p->a_snapTick, JS_NewInt32(ctx, -1));
+    JS_SetProperty(ctx, p->state_tpl, p->a_group, JS_NULL);
+  }
+  JSProperty init[5];
+  memset(init, 0, sizeof(init));
+  init[0].u.value = JS_NewInt32(ctx, -1);
+  init[1].u.value = JS_NULL;
+  init[2].u.value = JS_NULL;
+  init[3].u.value = JS_NewInt32(ctx, -1);
+  init[4].u.value = JS_NULL;
+  st = JS_NewObjectFromShape(ctx, js_dup_shape(JS_VALUE_GET_OBJ(p->state_tpl)->shape), JS_CLASS_OBJECT, init);
+  if (JS_IsException(st)) return st;
   JS_DefinePropertyValue(ctx, o, p->a_state, JS_DupValue(ctx, st), JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
   return st;
 }
@@ -1493,6 +1506,7 @@ PD_API PdJs *pd_js_new(int64_t limit_ms, int64_t memory_mb) {
   JS_NewClass(p->rt, p->ref_class, &ref_def);
   pd_ref_grow(p);
   p->scope = JS_UNDEFINED;
+  p->state_tpl = JS_UNDEFINED;
   JS_SetModuleLoaderFunc(p->rt, pd_module_name, pd_module_load, p);
   static const JSClassDef marker_def = {"Marker"};
   JS_NewClassID(p->rt, &p->marker_class);
@@ -1558,6 +1572,7 @@ PD_API void pd_js_free(PdJs *p) {
   for (int i = 0; i < PD_ATOM_SLOTS; i++) if (p->atoms[i].len) JS_FreeAtom(p->ctx, p->atoms[i].atom);
   free(p->out.p);
   free(p->ops.p);
+  JS_FreeValue(p->ctx, p->state_tpl);
   JS_FreeContext(p->ctx);
   JS_FreeRuntime(p->rt);
   free(p->refs);

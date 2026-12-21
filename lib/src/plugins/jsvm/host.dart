@@ -193,6 +193,19 @@ class JsFunction {
         Error.throwWithStackTrace(_normalize(err), st);
       });
     }
+    // (a script that ended with `return e.next()` leaves the call to Dart, see __invoke in bridge.js)
+    if (r == true) {
+      final FutureOr<void> n;
+      try {
+        n = e.next();
+      } catch (err) {
+        throw _normalize(err);
+      }
+      if (n is! Future<void>) return null;
+      return n.then<void>((_) {}, onError: (Object err, StackTrace st) {
+        Error.throwWithStackTrace(_normalize(err), st);
+      });
+    }
     _check(r);
   }
 
