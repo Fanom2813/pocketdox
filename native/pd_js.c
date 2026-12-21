@@ -65,6 +65,13 @@ typedef struct PdRef {
   uint32_t snap_len;
 } PdRef;
 
+#ifndef PD_GC_THRESHOLD
+#define PD_GC_THRESHOLD (4u << 20)
+#endif
+#define PD_ATOM_KEY 31
+#define PD_ATOM_SLOTS 256
+#define PD_TASK_POOL 64
+
 typedef struct {
   JSRuntime *rt;
   JSContext *ctx;
@@ -92,6 +99,11 @@ typedef struct {
   JSValue b_bytes, b_proto, b_wrap, b_fn, b_group, b_decoders; // see __bind
   struct { char *name; size_t n; JSValue proto; } *types;
   size_t type_count, type_cap;
+  // Atoms of the keys of decoded maps and of handler names: the records of a collection share their keys.
+  struct { uint8_t len; char key[PD_ATOM_KEY]; JSAtom atom; } atoms[PD_ATOM_SLOTS];
+  PdTask *free_tasks; // finished tasks, reused
+  int free_task_count;
+  uint32_t polls;
 } PdJs;
 
 // The first fields are read directly by Dart (see lib/src/native/js_engine.dart).
@@ -134,7 +146,9 @@ static int64_t pd_now(void) {
 static int pd_interrupt(JSContext *ctx, void *opaque) {
   PdJs *p = opaque;
   (void)ctx;
-  return (p->current && p->current->aborted) || (p->limit_ms > 0 && pd_now() > p->deadline);
+  if (p->current && p->current->aborted) return 1;
+  // (the clock is read on every 8th poll only)
+  return p->limit_ms > 0 && (++p->polls & 7) == 0 && pd_now() > p->deadline;
 }
 
 // ---- stacks: reused between calls, with an unmapped guard page at the low end
@@ -804,19 +818,36 @@ static JSValue pd_dec_ref(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
   return o;
 }
 
+// The atom of a key, from a small table (the caller frees it).
+static JSAtom pd_atom(JSContext *ctx, PdJs *p, const char *key, size_t n) {
+  if (n == 0 || n > PD_ATOM_KEY) return JS_NewAtomLen(ctx, key, n);
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)key[i]) * 16777619u;
+  __typeof__(p->atoms[0]) *e = &p->atoms[h & (PD_ATOM_SLOTS - 1)];
+  if (e->len == n && memcmp(e->key, key, n) == 0) return JS_DupAtom(ctx, e->atom);
+  JSAtom a = JS_NewAtomLen(ctx, key, n);
+  if (e->len) JS_FreeAtom(ctx, e->atom);
+  e->len = (uint8_t)n;
+  memcpy(e->key, key, n);
+  e->atom = JS_DupAtom(ctx, a);
+  return a;
+}
+
 // A special kind: a function of the script makes the object of {key: value}.
 static JSValue pd_dec_kind(JSContext *ctx, PdJs *p, PdRd *r, const char *kind, JSValue arg) {
   if (JS_IsException(arg)) return arg;
-  JSValue f = JS_GetPropertyStr(ctx, p->b_decoders, kind);
+  JSAtom ka = pd_atom(ctx, p, kind, strlen(kind));
+  JSValue f = JS_GetProperty(ctx, p->b_decoders, ka);
+  JS_FreeAtom(ctx, ka);
   JSValue v = JS_IsFunction(ctx, f) ? pd_call_bound(ctx, r, f, 1, (JSValueConst *)&arg) : JS_UNDEFINED;
   JS_FreeValue(ctx, f);
   JS_FreeValue(ctx, arg);
   return v;
 }
 
-static JSValue pd_obj1(JSContext *ctx, const char *key, JSValue v) {
+static JSValue pd_obj1(JSContext *ctx, JSAtom key, JSValue v) {
   JSValue o = JS_NewObject(ctx);
-  JS_SetPropertyStr(ctx, o, key, v);
+  JS_DefinePropertyValue(ctx, o, key, v, JS_PROP_C_W_E);
   return o;
 }
 
@@ -871,7 +902,7 @@ static JSValue pd_dec(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
         uint32_t kn;
         const char *key;
         if (!pd_rd_text(r, &key, &kn)) { JS_FreeValue(ctx, o); return pd_bad(ctx); }
-        JSAtom a = JS_NewAtomLen(ctx, key, kn);
+        JSAtom a = pd_atom(ctx, p, key, kn);
         JSValue x = pd_dec(ctx, p, r, depth + 1);
         if (JS_IsException(x)) { JS_FreeAtom(ctx, a); JS_FreeValue(ctx, o); return x; }
         JS_DefinePropertyValue(ctx, o, a, x, JS_PROP_C_W_E);
@@ -897,20 +928,20 @@ static JSValue pd_dec(JSContext *ctx, PdJs *p, PdRd *r, int depth) {
     case PD_T_DATE:
     case PD_T_JSONRAW:
       if (!pd_rd_text(r, &s, &n)) return pd_bad(ctx);
-      return pd_dec_kind(ctx, p, r, tag == PD_T_DATE ? "d" : "j", pd_obj1(ctx, "v", JS_NewStringLen(ctx, s, n)));
+      return pd_dec_kind(ctx, p, r, tag == PD_T_DATE ? "d" : "j", pd_obj1(ctx, p->a_v, JS_NewStringLen(ctx, s, n)));
     case PD_T_GEO: {
       double g[2];
       if (r->pos + 16 > r->len) return pd_bad(ctx);
       memcpy(g, r->p + r->pos, 16);
       r->pos += 16;
       JSValue o = JS_NewObject(ctx);
-      JS_SetPropertyStr(ctx, o, "lon", JS_NewFloat64(ctx, g[0]));
-      JS_SetPropertyStr(ctx, o, "lat", JS_NewFloat64(ctx, g[1]));
+      JS_DefinePropertyValue(ctx, o, p->a_lon, JS_NewFloat64(ctx, g[0]), JS_PROP_C_W_E);
+      JS_DefinePropertyValue(ctx, o, p->a_lat, JS_NewFloat64(ctx, g[1]), JS_PROP_C_W_E);
       return pd_dec_kind(ctx, p, r, "g", o);
     }
     case PD_T_TIME:
       if (!pd_rd_i64(r, &i)) return pd_bad(ctx);
-      return pd_dec_kind(ctx, p, r, "t", pd_obj1(ctx, "v", JS_NewInt64(ctx, i)));
+      return pd_dec_kind(ctx, p, r, "t", pd_obj1(ctx, p->a_v, JS_NewInt64(ctx, i)));
   }
   return pd_bad(ctx);
 }
@@ -1231,7 +1262,7 @@ static JSValue pd_snap_object(JSContext *ctx, JSValueConst self, int argc, JSVal
       if (!pd_skip(&r)) { JS_FreeValue(ctx, o); return pd_bad(ctx); }
       continue;
     }
-    JSAtom a = JS_NewAtomLen(ctx, key, kl);
+    JSAtom a = pd_atom(ctx, p, key, kl);
     JSValue x = pd_dec(ctx, p, &r, 1);
     if (JS_IsException(x)) { JS_FreeAtom(ctx, a); JS_FreeValue(ctx, o); return x; }
     JS_DefinePropertyValue(ctx, o, a, x, JS_PROP_C_W_E);
@@ -1390,7 +1421,10 @@ static void pd_main(mco_coro *co) {
   } else if (t->kind != PD_CALL) {
     v = JS_Eval(ctx, t->a, t->alen, t->b, JS_EVAL_TYPE_GLOBAL | (t->kind == PD_SCRIPT ? JS_EVAL_FLAG_ASYNC : 0));
   } else {
-    JSValue g = JS_GetGlobalObject(ctx), f = JS_GetPropertyStr(ctx, g, t->a);
+    JSValue g = JS_GetGlobalObject(ctx);
+    JSAtom na = pd_atom(ctx, p, t->a, t->alen);
+    JSValue f = JS_GetProperty(ctx, g, na);
+    JS_FreeAtom(ctx, na);
     JSValue a = t->blen ? pd_decode(ctx, p, (const uint8_t *)t->b, t->blen) : JS_UNDEFINED;
     v = JS_IsException(a) ? a : JS_Call(ctx, f, JS_UNDEFINED, 1, (JSValueConst *)&a);
     JS_FreeValue(ctx, a);
@@ -1454,6 +1488,7 @@ PD_API PdJs *pd_js_new(int64_t limit_ms, int64_t memory_mb) {
   p->limit_ms = limit_ms;
   if (memory_mb > 0) JS_SetMemoryLimit(p->rt, (size_t)memory_mb << 20);
   JS_SetInterruptHandler(p->rt, pd_interrupt, p);
+  JS_SetGCThreshold(p->rt, PD_GC_THRESHOLD);
   JS_SetRuntimeOpaque(p->rt, p);
   JS_SetHostPromiseRejectionTracker(p->rt, pd_rejection, p);
   static const JSClassDef ref_def = {"HostRef", .finalizer = pd_ref_finalizer};
@@ -1523,6 +1558,12 @@ PD_API void pd_js_free(PdJs *p) {
   free(p->types);
   JSAtom atoms[] = {p->a_toJSON, p->a_state, p->a_tick, p->a_props, p->a_snap, p->a_snapTick, p->a_group, p->a_o, p->a_i, p->a_v, p->a_lon, p->a_lat, p->a_m, p->a_s};
   for (size_t i = 0; i < sizeof(atoms) / sizeof(atoms[0]); i++) if (atoms[i]) JS_FreeAtom(p->ctx, atoms[i]);
+  for (int i = 0; i < PD_ATOM_SLOTS; i++) if (p->atoms[i].len) JS_FreeAtom(p->ctx, p->atoms[i].atom);
+  while (p->free_tasks) {
+    PdTask *t = p->free_tasks;
+    p->free_tasks = t->next_ready;
+    free(t);
+  }
   free(p->out.p);
   free(p->ops.p);
   JS_FreeContext(p->ctx);
@@ -1542,7 +1583,14 @@ static char *pd_copy(const char *s, size_t n) {
 
 // kind PD_EVAL and PD_SCRIPT: a = source, b = file name. kind PD_CALL: a = global function, b = JSON argument.
 PD_API PdTask *pd_js_start(PdJs *p, int32_t kind, const char *a, int64_t alen, const char *b, int64_t blen) {
-  PdTask *t = calloc(1, sizeof(PdTask));
+  PdTask *t = p->free_tasks;
+  if (t) {
+    p->free_tasks = t->next_ready;
+    p->free_task_count--;
+    memset(t, 0, sizeof(PdTask));
+  } else {
+    t = calloc(1, sizeof(PdTask));
+  }
   t->js = p;
   t->ctx = p->ctx;
   t->kind = kind;
@@ -1607,6 +1655,13 @@ PD_API void pd_js_task_free(PdTask *t) {
   if (t->co) mco_destroy(t->co);
   free(t->a);
   if (!t->borrowed) free(t->b);
+  PdJs *p = t->js;
+  if (p && p->free_task_count < PD_TASK_POOL) {
+    t->next_ready = p->free_tasks;
+    p->free_tasks = t;
+    p->free_task_count++;
+    return;
+  }
   free(t);
 }
 
