@@ -52,11 +52,12 @@ static CONDITION_VARIABLE gate_cv = CONDITION_VARIABLE_INIT;
 static uint64_t gate_now(void) { return GetTickCount64() * 1000ULL; }
 #define GATE_LOCK() AcquireSRWLockExclusive(&lock)
 #define GATE_UNLOCK() ReleaseSRWLockExclusive(&lock)
-#define GATE_WAKE() WakeAllConditionVariable(&gate_cv)
-static void gate_wait(uint64_t us) { SleepConditionVariableSRW(&gate_cv, &lock, (DWORD)(us / 1000 + 1), 0); }
+#define GATE_WAKE(slot) WakeAllConditionVariable(&gate_cv)
+static void gate_wait(int32_t slot, uint64_t us) { SleepConditionVariableSRW(&gate_cv, &lock, (DWORD)(us / 1000 + 1), 0); }
 #else
 static pthread_mutex_t gate_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t gate_cv = PTHREAD_COND_INITIALIZER;
+// one condition for each gate, so a wake of one waiter (not all) always reaches a writer of the same file
+static pthread_cond_t gate_cv[GATES] = {[0 ... GATES - 1] = PTHREAD_COND_INITIALIZER};
 static uint64_t gate_now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -64,14 +65,14 @@ static uint64_t gate_now(void) {
 }
 #define GATE_LOCK() pthread_mutex_lock(&gate_lock)
 #define GATE_UNLOCK() pthread_mutex_unlock(&gate_lock)
-#define GATE_WAKE() pthread_cond_broadcast(&gate_cv)
-static void gate_wait(uint64_t us) {
+#define GATE_WAKE(slot) pthread_cond_signal(&gate_cv[slot])
+static void gate_wait(int32_t slot, uint64_t us) {
   struct timespec t;
   clock_gettime(CLOCK_REALTIME, &t);
   int64_t ns = (int64_t)t.tv_nsec + (int64_t)us * 1000;
   t.tv_sec += ns / 1000000000;
   t.tv_nsec = ns % 1000000000;
-  pthread_cond_timedwait(&gate_cv, &gate_lock, &t);
+  pthread_cond_timedwait(&gate_cv[slot], &gate_lock, &t);
 }
 #endif
 
@@ -94,7 +95,7 @@ PD_API int64_t pd_gate_acquire(int32_t slot, int64_t wait_us) {
   GATE_LOCK();
   uint64_t now = gate_now(), end = now + (uint64_t)(wait_us > 0 ? wait_us : 0);
   while (gate_token[slot] != 0 && now - gate_since[slot] < GATE_STEAL_US && now < end) {
-    gate_wait(end - now);
+    gate_wait(slot, end - now);
     now = gate_now();
   }
   int64_t token = 0;
@@ -113,7 +114,7 @@ PD_API void pd_gate_release(int32_t slot, int64_t token) {
   bool mine = gate_token[slot] == token;
   if (mine) gate_token[slot] = 0;
   GATE_UNLOCK();
-  if (mine) GATE_WAKE();
+  if (mine) GATE_WAKE(slot);
 }
 
 typedef struct Entry {

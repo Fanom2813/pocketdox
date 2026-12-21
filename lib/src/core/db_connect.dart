@@ -35,13 +35,20 @@ class DbError implements Exception {
 
 /// One SQLite connection with its prepared statements.
 class DbConnection implements DbExecutor {
-  DbConnection(this.path, {int busyTimeout = 10000, this.onQuery, this.queryTimeout = Duration.zero})
+  DbConnection(
+    this.path, {
+    int busyTimeout = 10000,
+    this.onQuery,
+    this.queryTimeout = Duration.zero,
+    this.manualCheckpoint = false,
+  })
     : _db = sqlite3.open(path) {
     _db.execute(
       'PRAGMA busy_timeout=$busyTimeout;'
       'PRAGMA journal_mode=WAL;'
       'PRAGMA journal_size_limit=200000000;'
       'PRAGMA synchronous=NORMAL;'
+      'PRAGMA wal_autocheckpoint=${manualCheckpoint ? 0 : 1000};'
       'PRAGMA foreign_keys=ON;'
       'PRAGMA temp_store=MEMORY;'
       'PRAGMA cache_size=-32000;',
@@ -60,6 +67,10 @@ class DbConnection implements DbExecutor {
 
   final String path;
   final Database _db;
+
+  /// Dart only: SQLite does not checkpoint the WAL after a commit of this connection ([WriteDb] does it, off the
+  /// write gate). The automatic one runs inside of the commit, so every writer waited for its copy and fsync.
+  final bool manualCheckpoint;
 
   /// A [query] that takes longer fails with "interrupted". Zero: no limit.
   final Duration queryTimeout;
@@ -311,6 +322,29 @@ class WriteDb implements DbExecutor {
   void _leave() {
     if (_token != 0) gateRelease(_gate, _token);
     _token = 0;
+    if (_conn.manualCheckpoint && ++_writes >= _checkpointEvery) {
+      _writes = 0;
+      _checkpoint();
+    }
+  }
+
+  static const int _checkpointEvery = 256;
+  int _writes = 0;
+  bool _checkpointing = false;
+
+  /// A passive checkpoint (it never blocks a writer) after some writes, on the event loop and not in the gate.
+  void _checkpoint() {
+    if (_checkpointing) return;
+    _checkpointing = true;
+    Timer.run(() {
+      try {
+        _reader.query('PRAGMA wal_checkpoint(PASSIVE)', const <Object?>[]);
+      } on DbError {
+        // another isolate checkpoints, or the file is closed: the next one does it
+      } finally {
+        _checkpointing = false;
+      }
+    });
   }
 
   final DbConnection _conn;

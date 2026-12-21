@@ -102,8 +102,8 @@ class _Databases {
     // Dart: the auxiliary connections also print the dev mode queries (Go sets the log funcs only on the data DB);
     // the AuxVacuum test observes the executed statement this way
     // the write lock has its own queue, SQLite must not block the isolate
-    write = WriteDb(DbConnection(p.join(dataDir, dataDBFilename), busyTimeout: 1, onQuery: onQuery, queryTimeout: timeout), read);
-    auxWrite = WriteDb(DbConnection(p.join(dataDir, auxDBFilename), busyTimeout: 1, onQuery: onQuery, queryTimeout: timeout), auxRead);
+    write = WriteDb(DbConnection(p.join(dataDir, dataDBFilename), busyTimeout: 1, manualCheckpoint: true, onQuery: onQuery, queryTimeout: timeout), read);
+    auxWrite = WriteDb(DbConnection(p.join(dataDir, auxDBFilename), busyTimeout: 1, manualCheckpoint: true, onQuery: onQuery, queryTimeout: timeout), auxRead);
   }
 
   final DbConnection read;
