@@ -1,5 +1,4 @@
 // Ported from: apis/middlewares.go (the auth middlewares are in auth.middleware.dart)
-import 'dart:async';
 
 import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
@@ -36,53 +35,48 @@ const String defaultSecurityHeadersMiddlewareId = 'pbSecurityHeaders';
 /// matches with one of the values in redirectHosts.
 ///
 /// This middleware is registered by default on Serve for all routes.
-Handler<RequestEvent> wwwRedirect(List<String> redirectHosts) => Handler<RequestEvent>(
+Handler<RequestEvent> wwwRedirect(List<String> redirectHosts) => BeforeHandler<RequestEvent>(
   id: defaultWWWRedirectMiddlewareId,
   priority: defaultWWWRedirectMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     final String host = e.requestHeader('host');
     if (host.startsWith('www.') && redirectHosts.contains(host)) {
       e.redirect(307, '${e.isTLS() ? 'https://' : 'http://'}${host.substring(4)}${e.uri}');
-      return null;
+      return false;
     }
-    return e.next();
+    return true;
   },
 );
 
 /// panicRecover returns a default panic-recover handler.
 ///
 /// The Dart counterpart of a panic is an [Error] (a bug, like a null check); failures are exceptions.
-Handler<RequestEvent> panicRecover() {
-  ApiError recovered(Object err, StackTrace stack) {
-    final String trace = '$stack';
-    return newInternalServerError(
-      '',
-      AppError('[PANIC RECOVER] $err ${trace.length > 2048 ? trace.substring(0, 2048) : trace}'),
-    );
-  }
+/// The handler only marks the request: when the route is done, the router makes [recoverPanic] of an [Error].
+Handler<RequestEvent> panicRecover() => BeforeHandler<RequestEvent>(
+  id: defaultPanicRecoverMiddlewareId,
+  priority: defaultPanicRecoverMiddlewarePriority,
+  before: (RequestEvent e) {
+    e.state.recovers = true;
+    return true;
+  },
+);
 
-  return Handler<RequestEvent>(
-    id: defaultPanicRecoverMiddlewareId,
-    priority: defaultPanicRecoverMiddlewarePriority,
-    func: (RequestEvent e) {
-      try {
-        final FutureOr<void> result = e.next();
-        if (result is! Future<void>) return null;
-        return result.onError<Error>((Error err, StackTrace stack) => throw recovered(err, stack));
-      } on Error catch (err, stack) {
-        throw recovered(err, stack);
-      }
-    },
+/// The 500 that panicRecover answers with for an [Error].
+ApiError recoverPanic(Error err, StackTrace stack) {
+  final String trace = '$stack';
+  return newInternalServerError(
+    '',
+    AppError('[PANIC RECOVER] $err ${trace.length > 2048 ? trace.substring(0, 2048) : trace}'),
   );
 }
 
 /// securityHeaders middleware adds common security headers to the response.
 ///
 /// This middleware is registered by default for all routes.
-Handler<RequestEvent> securityHeaders() => Handler<RequestEvent>(
+Handler<RequestEvent> securityHeaders() => BeforeHandler<RequestEvent>(
   id: defaultSecurityHeadersMiddlewareId,
   priority: defaultSecurityHeadersMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     e.response.header()
       ..set('X-XSS-Protection', '1; mode=block')
       ..set('X-Content-Type-Options', 'nosniff')
@@ -91,7 +85,7 @@ Handler<RequestEvent> securityHeaders() => Handler<RequestEvent>(
 
     // @todo consider a default HSTS?
     // (see also https://webkit.org/blog/8146/protecting-against-hsts-abuse/)
-    return e.next();
+    return true;
   },
 );
 
@@ -105,26 +99,26 @@ bool isSuperuserIPAllowed(App app, String ip) {
 /// against the configured SuperuserIPs whitelist setting.
 ///
 /// This middleware is registered by default for all routes.
-Handler<RequestEvent> superuserIPsWhitelist() => Handler<RequestEvent>(
+Handler<RequestEvent> superuserIPsWhitelist() => BeforeHandler<RequestEvent>(
   id: defaultSuperuserIPsWhitelistMiddlewareId,
   priority: defaultSuperuserIPsWhitelistMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     if (e.hasSuperuserAuth()) {
       if (!isSuperuserIPAllowed(e.app, e.realIP())) {
         throw e.forbiddenError('', const AppError('superuser IP is not whitelisted'));
       }
     }
-    return e.next();
+    return true;
   },
 );
 
 /// SkipSuccessActivityLog is a helper middleware that instructs the global
 /// activity logger to log only requests that have failed/returned an error.
-Handler<RequestEvent> skipSuccessActivityLog() => Handler<RequestEvent>(
+Handler<RequestEvent> skipSuccessActivityLog() => BeforeHandler<RequestEvent>(
   id: defaultSkipSuccessActivityLogMiddlewareId,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     e.set(requestEventKeySkipSuccessActivityLog, true);
-    return e.next();
+    return true;
   },
 );
 
@@ -138,27 +132,16 @@ Handler<RequestEvent> skipSuccessActivityLog() => Handler<RequestEvent>(
 ///
 /// Users can attach the [skipSuccessActivityLog] middleware if
 /// you want to log only the failed requests.
-Handler<RequestEvent> activityLogger() => Handler<RequestEvent>(
+///
+/// The handler starts the clock and marks the request. The router calls [logRequest] when the route is done
+/// (before the answer is sent: Dox's terminate step would cost a Future for every request).
+Handler<RequestEvent> activityLogger() => BeforeHandler<RequestEvent>(
   id: defaultActivityLoggerMiddlewareId,
   priority: defaultActivityLoggerMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     e.set(requestEventKeyExecStart, Stopwatch()..start());
-    try {
-      final FutureOr<void> result = e.next();
-      if (result is Future<void>) {
-        return result.then(
-          (_) => logRequest(e, null),
-          onError: (Object err, StackTrace stack) {
-            logRequest(e, err);
-            Error.throwWithStackTrace(err, stack);
-          },
-        );
-      }
-    } catch (err) {
-      logRequest(e, err);
-      rethrow;
-    }
-    logRequest(e, null);
+    e.state.logs = true;
+    return true;
   },
 );
 

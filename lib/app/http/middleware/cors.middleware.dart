@@ -12,7 +12,7 @@ import 'dart:async';
 
 import 'package:pocketdox/app/http/middleware/default.middleware.dart';
 import 'package:pocketdox/src/core/event_request.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
+import 'package:pocketdox/src/tools/router/router.dart';
 import 'package:pocketdox/src/tools/router/response.dart';
 
 const String defaultCorsMiddlewareId = 'pbCors';
@@ -96,18 +96,16 @@ const CORSConfig defaultCORSConfig = CORSConfig();
 
 /// CORS returns a CORS middleware.
 Handler<RequestEvent> cors(CORSConfig config) {
-  final List<String> allowOrigins = config.allowOrigins.isEmpty
-      ? defaultCORSConfig.allowOrigins
-      : config.allowOrigins;
+  final List<String> allowOrigins = config.allowOrigins.isEmpty ? defaultCORSConfig.allowOrigins : config.allowOrigins;
   final List<RegExp> allowOriginPatterns = <RegExp>[
     for (final String origin in allowOrigins)
       // "*" is handled differently and does not need regexp
-      if (origin != '*')
-        RegExp('^${RegExp.escape(origin).replaceAll(r'\*', '.*').replaceAll(r'\?', '.')}\$'),
+      if (origin != '*') RegExp('^${RegExp.escape(origin).replaceAll(r'\*', '.*').replaceAll(r'\?', '.')}\$'),
   ];
 
-  final String allowMethods = (config.allowMethods.isEmpty ? defaultCORSConfig.allowMethods : config.allowMethods)
-      .join(',');
+  final String allowMethods = (config.allowMethods.isEmpty ? defaultCORSConfig.allowMethods : config.allowMethods).join(
+    ',',
+  );
   final String allowHeaders = config.allowHeaders.join(',');
   final String exposeHeaders = config.exposeHeaders.join(',');
   final String maxAge = config.maxAge > 0 ? '${config.maxAge}' : '0';
@@ -125,12 +123,12 @@ Handler<RequestEvent> cors(CORSConfig config) {
     return '';
   }
 
-  FutureOr<void> handle(RequestEvent e, String allowOrigin, {required bool preflight}) {
+  bool handle(RequestEvent e, String allowOrigin, {required bool preflight}) {
     // Origin not allowed
     if (allowOrigin == '') {
-      if (!preflight) return e.next();
+      if (!preflight) return true;
       e.noContent(204);
-      return null;
+      return false;
     }
 
     final ResponseHeader h = e.response.header()..set('Access-Control-Allow-Origin', allowOrigin);
@@ -139,7 +137,7 @@ Handler<RequestEvent> cors(CORSConfig config) {
     // Simple request
     if (!preflight) {
       if (exposeHeaders != '') h.set('Access-Control-Expose-Headers', exposeHeaders);
-      return e.next();
+      return true;
     }
 
     // Preflight request
@@ -151,12 +149,13 @@ Handler<RequestEvent> cors(CORSConfig config) {
     if (headers != '') h.set('Access-Control-Allow-Headers', headers);
     if (config.maxAge != 0) h.set('Access-Control-Max-Age', maxAge);
     e.noContent(204);
+    return false;
   }
 
-  return Handler<RequestEvent>(
+  return BeforeHandler<RequestEvent>(
     id: defaultCorsMiddlewareId,
     priority: defaultCorsMiddlewarePriority,
-    func: (RequestEvent e) {
+    before: (RequestEvent e) {
       e.response.header().add('Vary', 'Origin');
 
       // Preflight request is an OPTIONS request, using three HTTP request headers: Access-Control-Request-Method,

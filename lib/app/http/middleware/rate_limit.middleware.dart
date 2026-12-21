@@ -8,7 +8,7 @@ import 'package:pocketdox/src/core/errors.dart';
 import 'package:pocketdox/src/core/event_request.dart';
 import 'package:pocketdox/src/core/settings_model.dart';
 import 'package:pocketdox/src/native/shared.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
+import 'package:pocketdox/src/tools/router/router.dart';
 import 'package:pocketdox/src/tools/netip.dart';
 
 const String defaultRateLimitMiddlewareId = 'pbRateLimit';
@@ -20,12 +20,12 @@ const String _keyPrefix = '@pbRateLimiters:';
 /// rateLimit defines the global rate limit middleware.
 ///
 /// This middleware is registered by default for all routes.
-Handler<RequestEvent> rateLimit() => Handler<RequestEvent>(
+Handler<RequestEvent> rateLimit() => BeforeHandler<RequestEvent>(
   id: defaultRateLimitMiddlewareId,
   priority: defaultRateLimitMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     checkPathRateLimit(e);
-    return e.next();
+    return true;
   },
 );
 
@@ -41,10 +41,10 @@ void checkPathRateLimit(RequestEvent e, [List<String>? labels]) {
 
 /// collectionPathRateLimit defines a rate limit middleware for the internal collection handlers.
 Handler<RequestEvent> collectionPathRateLimit(String collectionPathParam, [List<String> baseTags = const <String>[]]) =>
-    Handler<RequestEvent>(
+    BeforeHandler<RequestEvent>(
       id: defaultRateLimitMiddlewareId,
       priority: defaultRateLimitMiddlewarePriority,
-      func: (RequestEvent e) {
+      before: (RequestEvent e) {
         final Collection collection;
         try {
           collection = e.app.findCachedCollectionByNameOrId(
@@ -54,7 +54,7 @@ Handler<RequestEvent> collectionPathRateLimit(String collectionPathParam, [List<
           throw e.notFoundError('Missing or invalid collection context.', err);
         }
         checkCollectionRateLimit(e, collection, baseTags);
-        return e.next();
+        return true;
       },
     );
 

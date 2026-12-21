@@ -19,6 +19,12 @@ class RequestState extends EventState {
   App app;
   Record? auth;
   RequestInfo? info;
+
+  /// Dart only: set by the activityLogger and panicRecover middlewares. The router (lib/src/http/dox_routes.dart)
+  /// logs the request and turns an [Error] into a 500 when the route is done, so that they cover what Dox runs
+  /// before the controller too.
+  bool logs = false;
+  bool recovers = false;
 }
 
 /// The logic of [RequestEvent.realIP] for places that have no event yet (eg. the routes that read their own body).

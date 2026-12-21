@@ -22,8 +22,8 @@ const int defaultMaxBodySize = 32 << 20;
 const String defaultBodyLimitMiddlewareId = 'pbBodyLimit';
 const int defaultBodyLimitMiddlewarePriority = defaultRateLimitMiddlewarePriority + 10;
 
-class BodyLimitHandler extends Handler<RequestEvent> {
-  BodyLimitHandler(this.limit, {required super.func})
+class BodyLimitHandler extends BeforeHandler<RequestEvent> {
+  BodyLimitHandler(this.limit, {required super.before})
     : super(id: defaultBodyLimitMiddlewareId, priority: defaultBodyLimitMiddlewarePriority);
 
   /// In bytes. Zero or less is no limit, null when it depends on the request.
@@ -40,16 +40,16 @@ Handler<RequestEvent> bodyLimit(int limitBytes) {
   if (limitBytes > _biggestRouteLimit) _biggestRouteLimit = limitBytes;
   return BodyLimitHandler(
     limitBytes,
-    func: (RequestEvent e) {
+    before: (RequestEvent e) {
       applyBodyLimit(e, limitBytes);
-      return e.next();
+      return true;
     },
   );
 }
 
 Handler<RequestEvent> dynamicCollectionBodyLimit([String collectionPathParam = 'collection']) => BodyLimitHandler(
   null,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     final Collection collection;
     try {
       collection = e.app.findCachedCollectionByNameOrId(e.pathValue(collectionPathParam));
@@ -57,7 +57,7 @@ Handler<RequestEvent> dynamicCollectionBodyLimit([String collectionPathParam = '
       throw e.notFoundError('Missing or invalid collection context.', err);
     }
     applyBodyLimit(e, collectionBodyLimit(collection));
-    return e.next();
+    return true;
   },
 );
 

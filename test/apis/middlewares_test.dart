@@ -4,7 +4,7 @@ import 'package:pocketdox/app/http/middleware/auth.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
 import 'package:pocketdox/src/core/events.dart';
 import 'package:pocketdox/src/core/record_model_superusers.dart';
-import 'package:pocketdox/src/tools/hook/hook.dart';
+import 'package:pocketdox/src/tools/router/router.dart';
 import 'dart:async';
 
 import 'package:pocketdox/src/core/settings_model.dart';
@@ -611,6 +611,79 @@ void main() {
         beforeTestFunc: setupWhitelist(<String>[]),
         expectedStatus: 200,
         expectedContent: <String>['test123'],
+        expectedEvents: <String, int>{'*': 0},
+      ),
+    ];
+
+    for (final ApiScenario s in scenarios) {
+      s.test();
+    }
+  });
+
+  // Dart only: the middlewares that only work before the route (BeforeHandler) run in Dox, the rest in the chain
+  // of PocketBase. The order of the priorities is the same for both.
+  group('BeforeHandler', () {
+    Handler<RequestEvent> step(String id, int priority) => BeforeHandler<RequestEvent>(
+      id: id,
+      priority: priority,
+      before: (RequestEvent e) {
+        e.set('t', '${e.get('t') ?? ''}$id,');
+        return true;
+      },
+    );
+
+    Future<void> setup(TestApp app, ServeEvent e, {List<String> unbind = const <String>[]}) async {
+      final Route<RequestEvent> r = e.router.get('/my/test', (RequestEvent e) => e.string(200, '${e.get('t')}action'));
+      r
+          .bind(<Handler<RequestEvent>>[
+            step('a', -5),
+            Handler<RequestEvent>(
+              id: 'w',
+              func: (RequestEvent e) async {
+                e.set('t', '${e.get('t')}w,');
+                await e.next();
+              },
+            ),
+            step('b', 5),
+            BeforeHandler<RequestEvent>(
+              id: 'stop',
+              priority: 10,
+              before: (RequestEvent e) {
+                if (e.request.query['stop'] == null) return true;
+                e.string(202, 'stopped');
+                return false;
+              },
+            ),
+          ])
+          .unbind(unbind);
+    }
+
+    final List<ApiScenario> scenarios = <ApiScenario>[
+      ApiScenario(
+        name: 'before and around',
+        method: 'GET',
+        url: '/my/test',
+        beforeTestFunc: setup,
+        expectedStatus: 200,
+        expectedContent: <String>['a,w,b,action'],
+        expectedEvents: <String, int>{'*': 0},
+      ),
+      ApiScenario(
+        name: 'a middleware that is unbound',
+        method: 'GET',
+        url: '/my/test',
+        beforeTestFunc: (TestApp app, ServeEvent e) => setup(app, e, unbind: <String>['a', 'w']),
+        expectedStatus: 200,
+        expectedContent: <String>['b,action'],
+        expectedEvents: <String, int>{'*': 0},
+      ),
+      ApiScenario(
+        name: 'a middleware that answers',
+        method: 'GET',
+        url: '/my/test?stop=1',
+        beforeTestFunc: setup,
+        expectedStatus: 202,
+        expectedContent: <String>['stopped'],
         expectedEvents: <String, int>{'*': 0},
       ),
     ];

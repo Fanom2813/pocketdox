@@ -38,6 +38,15 @@ Two things are not as in a usual Dox app:
   change the request and the answer. It has the request of Dox in `e.request`.
 - **The routes go through the router of PocketBase first** (`lib/src/tools/router`). Hooks can add routes, and add or
   remove the middlewares of each one, also while the server runs. Dox still finds the route of every request.
+- **Dox runs the middlewares that only work before the route.** The router of PocketBase decides which handlers a route
+  has and in which order (ids, priorities, `bind`/`unbind` on the router, a group or a route). `DoxRoutes` then gives
+  the leading handlers that are a `BeforeHandler` (they answer `true` to go on, `false` when they answered themselves,
+  or throw) to Dox as the middleware list of the route: a first one that does what ServeMux does before any
+  middleware (redirects, the event), these, and the controller last. The controller runs the rest of the chain, from
+  the first handler that waits for `e.next()` (a plain `Handler`, eg. from `routerUse` in `pb_hooks`), and the action.
+  The default middlewares are all `BeforeHandler`s (`activityLogger` and `panicRecover` only mark the request, and the
+  router logs it and turns an `Error` into a 500 when the route is done), so a default route runs them in Dox with no
+  Future. The routes are put into the table of Dox again when `DoxRoutes.register()` runs, as before.
 
 ## What comes from Dox, and what does not
 
@@ -55,6 +64,7 @@ Dox does the work where the answer to the client stays the one of PocketBase.
 | Zip files of backups | The `archive` package, in a worker isolate. Dox has nothing for archives |
 | Certificates for HTTPS | Dox serves HTTPS and loads a new certificate without a restart, but does not get one. `lib/src/tools/acme` asks Let's Encrypt for it (`acme_client` only signs with RSA, so the account keys of PocketBase would not work). `basic_utils` makes and reads the certificates |
 | S3 | The signature is from `dox_storage`, the rest is our own |
+| Middleware | Dox runs the ones that only work before the route (`IDoxMiddleware`, sync when nothing waits). Ours stays the config: ids, priorities and `bind`/`unbind` of the router of PocketBase. A handler that has to wait for `e.next()` is not mapped to `IDoxNextMiddleware`: Dox runs a route with one through an async chain, so every request would make a Future. The logs are not an `IDoxTerminableMiddleware` for the same reason (`terminate` makes a Future per request and waits for the end of the answer, and the log needs the status and error before the answer is sent). CORS, rate limit and gzip stay our own, see above |
 
 These are our own, for a reason:
 

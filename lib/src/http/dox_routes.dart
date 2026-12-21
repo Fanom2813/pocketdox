@@ -5,6 +5,9 @@
 //   - a pattern without a method answers every method, and GET also answers HEAD
 //   - "/a" and "/a/" are two paths (Dox treats them as one)
 //   - "/a/{rest...}" also matches "/a/"
+//
+// The middlewares of a route that only work before it (BeforeHandler) are middlewares of Dox: Dox runs them from the
+// list of the route, with no Future when none waits. The rest of the chain of PocketBase runs in the controller.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -69,6 +72,29 @@ class _Entry {
   }
 
   final CompiledRoute<RequestEvent> route;
+
+  /// The middlewares that Dox runs: the leading handlers of the route that only work before it (see [BeforeHandler]).
+  /// The rest of the chain, from the first handler that waits for `e.next()`, and the action run in [tail].
+  late final List<BeforeHandler<RequestEvent>> before = <BeforeHandler<RequestEvent>>[
+    ...route.hook.handlers
+        .takeWhile((Handler<RequestEvent> h) => h is BeforeHandler<RequestEvent>)
+        .cast<BeforeHandler<RequestEvent>>(),
+  ];
+
+  late final Hook<RequestEvent> tail = _tailOf(route.hook.handlers.skip(before.length));
+
+  static Hook<RequestEvent> _tailOf(Iterable<Handler<RequestEvent>> handlers) {
+    final Hook<RequestEvent> hook = Hook<RequestEvent>()..isInternal = true;
+    handlers.forEach(hook.bind);
+    return hook;
+  }
+
+  /// Runs what Dox did not run before the controller.
+  FutureOr<void> runTail(RequestEvent event) {
+    if (!route.isBuiltIn) event.beforeCustomCode();
+    return tail.trigger(event, route.action);
+  }
+
   late final String host;
   final List<_Part> parts = <_Part>[];
   _Kind kind = _Kind.exact;
@@ -212,7 +238,13 @@ class DoxRoutes {
       final List<RouteData> second = <RouteData>[];
       for (final _Entry e in entries) {
         final String? domain = e.host == '' ? null : e.host;
-        final List<dynamic> handler = <dynamic>[(DoxRequest req) => _serve(e, req)];
+        // Dox runs the middlewares: first the check of the path, then the ones that only work before the route, last the
+        // controller, which runs the rest of the chain of PocketBase
+        final List<dynamic> handler = <dynamic>[
+          _Begin(this, e),
+          for (final BeforeHandler<RequestEvent> h in e.before) _Stage(h),
+          (DoxRequest req) => _controller(e, req),
+        ];
         if (e.kind != _Kind.rest) {
           table.add(RouteData(method: method, path: e.base, controllers: handler, domain: domain));
           continue;
@@ -252,7 +284,9 @@ class DoxRoutes {
     _mounted.forEach(Route.unmount);
   }
 
-  FutureOr<DoxResponse> _serve(_Entry e, DoxRequest req) {
+  /// The first middleware: what ServeMux does before any middleware, and the event for the rest. It answers when
+  /// the request has to be redirected or goes to another route than the one Dox found.
+  FutureOr<dynamic> _begin(_Entry e, DoxRequest req) {
     final String path = requestPath(req.httpRequest);
     if (_redirectToClean(req, path) case final DoxResponse r) return r;
     final bool slash = path.length > 1 && path.codeUnitAt(path.length - 1) == 0x2F;
@@ -274,8 +308,30 @@ class DoxRoutes {
         values = <String, dynamic>{...values, name: '$rest/'};
       }
     }
-    return _run(e, req, values);
+    final FutureOr<void> sync = app.syncShared();
+    if (sync is Future<void>) return sync.then((_) => _open(e, req, values));
+    return _open(e, req, values);
   }
+
+  RequestEvent _newEvent(_Entry e, DoxRequest req, Map<String, dynamic> values) {
+    final RequestEvent event = RequestEvent(app, req);
+    event.state
+      ..pattern = e.label
+      ..pathValues = values;
+    return event;
+  }
+
+  /// Makes the event of the request, for the middlewares and the controller after this one.
+  DoxRequest _open(_Entry e, DoxRequest req, Map<String, dynamic> values) {
+    req.boundValues[_eventKey] = _newEvent(e, req, values);
+    return req;
+  }
+
+  static const String _eventKey = 'pbEvent';
+
+  /// The last item of a route: runs what is left of the chain of PocketBase, and the action.
+  FutureOr<DoxResponse> _controller(_Entry e, DoxRequest req) =>
+      _execute(req.boundValues[_eventKey]! as RequestEvent, e.runTail);
 
   /// Finds the route like Go's ServeMux, for the few paths where Dox and ServeMux differ.
   FutureOr<DoxResponse> _slow(DoxRequest req) {
@@ -286,7 +342,7 @@ class DoxRoutes {
       if (_redirectToSlash(req, path) case final DoxResponse r) return r;
     }
     // the router always has a route for everything, but its path can be taken by a host
-    if (found == null) return _error(RequestEvent(app, req), newNotFoundError());
+    if (found == null) return _done(RequestEvent(app, req), newNotFoundError());
     return _run(found.$1, req, found.$2);
   }
 
@@ -303,39 +359,41 @@ class DoxRoutes {
     return best;
   }
 
+  /// The whole chain of PocketBase, for a route that Dox did not find (see [_slow]).
   FutureOr<DoxResponse> _run(_Entry e, DoxRequest req, Map<String, dynamic> values) {
     final FutureOr<void> sync = app.syncShared();
-    if (sync is Future<void>) return sync.then((_) => _handle(e, req, values));
-    return _handle(e, req, values);
+    if (sync is Future<void>) return sync.then((_) => _runAll(e, req, values));
+    return _runAll(e, req, values);
   }
 
-  /// Runs the middlewares and the action. A route that never waits makes no Future.
-  FutureOr<DoxResponse> _handle(_Entry e, DoxRequest req, Map<String, dynamic> values) {
-    final RequestEvent event = RequestEvent(app, req);
-    event.state
-      ..pattern = e.label
-      ..pathValues = values;
+  FutureOr<DoxResponse> _runAll(_Entry e, DoxRequest req, Map<String, dynamic> values) =>
+      _execute(_newEvent(e, req, values), e.route.run);
+
+  /// Runs [run] and makes the response of what happens. A route that never waits makes no Future.
+  FutureOr<DoxResponse> _execute(RequestEvent event, FutureOr<void> Function(RequestEvent) run) {
     try {
-      final FutureOr<void> result = e.route.run(event);
+      final FutureOr<void> result = run(event);
       if (result is Future<void>) return _finish(result, event);
-    } catch (err) {
-      return _error(event, err);
+    } catch (err, stack) {
+      return _done(event, err, stack);
     }
-    return event.response.toDox();
+    return _done(event, null);
   }
 
   Future<DoxResponse> _finish(Future<void> result, RequestEvent event) async {
+    Object? error;
+    StackTrace? stack;
     try {
       await result;
-    } catch (err) {
-      // (the head of a streamed answer is out, so its error can only end it)
-      if (!event.response.streaming) return _error(event, err);
+    } catch (err, trace) {
+      error = err;
+      stack = trace;
     }
-    if (event.response.streaming) {
-      await event.response.end();
-      return DoxResponse(null); // Dox does not send it
-    }
-    return event.response.toDox();
+    // (the head of a streamed answer is out, so its error can only end it)
+    if (!event.response.streaming) return _done(event, error, stack);
+    _log(event, error, stack);
+    await event.response.end();
+    return DoxResponse(null); // Dox does not send it
   }
 
   // ---------------------------------------------------------------------
@@ -384,11 +442,7 @@ class DoxRoutes {
     try {
       if (json) {
         final Object? data = jsonDecode(utf8.decode(bytes));
-        return RequestBody(
-          data is Map<String, dynamic> ? data : <String, dynamic>{},
-          kind: BodyKind.json,
-          json: data,
-        );
+        return RequestBody(data is Map<String, dynamic> ? data : <String, dynamic>{}, kind: BodyKind.json, json: data);
       }
       final String text = utf8.decode(bytes, allowMalformed: true);
       return RequestBody(Uri.splitQueryString(text), kind: BodyKind.urlEncoded, text: text);
@@ -448,17 +502,68 @@ DoxResponse _temporaryRedirect(DoxRequest req, String path) {
   const <String>['x-frame-options', 'x-content-type-options', 'x-xss-protection'].forEach(h.removeAll);
   final String query = req.httpRequest.uri.query;
   final String url = query == '' ? path : '$path?$query';
-  final String html = url.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&#34;');
+  final String html = url
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&#34;');
   return DoxResponse(req.method == 'GET' ? '<a href="$html">Temporary Redirect</a>.\n\n' : null)
       .statusCode(307)
       .contentType(ContentType.html)
       .header('Location', url);
 }
 
-/// ErrorHandler: writes [err] as a JSON response, if nothing is written yet.
-DoxResponse _error(RequestEvent e, Object err) {
-  if (!e.written()) writeApiError(e, err);
+/// The error of a request as the activityLogger and panicRecover middlewares want it, once the route is done.
+Object? _log(RequestEvent e, Object? err, StackTrace? stack) {
+  final Object? error = err is Error && e.state.recovers
+      ? recoverPanic(err, stack ?? err.stackTrace ?? StackTrace.current)
+      : err;
+  if (e.state.logs) logRequest(e, error);
+  return error;
+}
+
+/// ErrorHandler: the response of a route that is done, with the error [err] (if any) written as JSON when nothing
+/// is written yet.
+DoxResponse _done(RequestEvent e, Object? err, [StackTrace? stack]) {
+  final Object? error = _log(e, err, stack);
+  if (error != null && !e.written()) writeApiError(e, error);
   return e.response.toDox();
+}
+
+/// A middleware of PocketBase that works before the route ([BeforeHandler]), run by Dox.
+class _Stage implements IDoxMiddleware {
+  _Stage(this.handler);
+
+  final BeforeHandler<RequestEvent> handler;
+
+  @override
+  dynamic handle(IDoxRequest req) {
+    final DoxRequest r = req as DoxRequest;
+    final RequestEvent event = r.boundValues[DoxRoutes._eventKey]! as RequestEvent;
+    try {
+      final FutureOr<bool> go = handler.before(event);
+      if (go is Future<bool>) {
+        return go.then(
+          (bool ok) => ok ? r : _done(event, null),
+          onError: (Object err, StackTrace stack) => _done(event, err, stack),
+        );
+      }
+      return go ? r : _done(event, null);
+    } catch (err, stack) {
+      return _done(event, err, stack);
+    }
+  }
+}
+
+/// The first middleware of a route, see [DoxRoutes._begin].
+class _Begin implements IDoxMiddleware {
+  _Begin(this.routes, this.entry);
+
+  final DoxRoutes routes;
+  final _Entry entry;
+
+  @override
+  dynamic handle(IDoxRequest req) => routes._begin(entry, req as DoxRequest);
 }
 
 void writeApiError(RequestEvent e, Object err) {

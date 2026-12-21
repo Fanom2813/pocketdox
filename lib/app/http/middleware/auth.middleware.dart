@@ -1,6 +1,5 @@
 // Partial port of: apis/middlewares.go
 // The auth middlewares. The rest is in default.middleware.dart.
-import 'dart:async';
 
 import 'package:pocketdox/app/http/middleware/rate_limit.middleware.dart';
 import 'package:pocketdox/src/core/base.dart';
@@ -27,11 +26,11 @@ const String defaultRequireSameCollectionContextAuthMiddlewareId = 'pbRequireSam
 /// Authorization header.
 ///
 /// This middleware is the opposite of [requireAuth].
-Handler<RequestEvent> requireGuestOnly() => Handler<RequestEvent>(
+Handler<RequestEvent> requireGuestOnly() => BeforeHandler<RequestEvent>(
   id: defaultRequireGuestOnlyMiddlewareId,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     if (e.auth != null) throw newBadRequestError('The request can be accessed only by guests.');
-    return e.next();
+    return true;
   },
 );
 
@@ -45,23 +44,23 @@ Handler<RequestEvent> requireGuestOnly() => Handler<RequestEvent>(
 ///	requireAuth()                        // any auth collection
 ///	requireAuth(['_superusers', 'users']) // only the listed auth collections
 Handler<RequestEvent> requireAuth([List<String> optCollectionNames = const <String>[]]) =>
-    Handler<RequestEvent>(id: defaultRequireAuthMiddlewareId, func: _requireAuth(optCollectionNames));
+    BeforeHandler<RequestEvent>(id: defaultRequireAuthMiddlewareId, before: _requireAuth(optCollectionNames));
 
-FutureOr<void> Function(RequestEvent) _requireAuth(List<String> optCollectionNames) => (RequestEvent e) {
+bool Function(RequestEvent) _requireAuth(List<String> optCollectionNames) => (RequestEvent e) {
   final Record? auth = e.auth;
   if (auth == null) throw e.unauthorizedError('The request requires valid record authorization token.');
   // check record collection name
   if (optCollectionNames.isNotEmpty && !optCollectionNames.contains(auth.collection().name)) {
     throw e.forbiddenError('The authorized record is not allowed to perform this action.');
   }
-  return e.next();
+  return true;
 };
 
 /// RequireSuperuserAuth middleware requires a request to have
 /// a valid superuser Authorization header.
-Handler<RequestEvent> requireSuperuserAuth() => Handler<RequestEvent>(
+Handler<RequestEvent> requireSuperuserAuth() => BeforeHandler<RequestEvent>(
   id: defaultRequireSuperuserAuthMiddlewareId,
-  func: _requireAuth(const <String>[collectionNameSuperusers]),
+  before: _requireAuth(const <String>[collectionNameSuperusers]),
 );
 
 /// RequireSuperuserOrOwnerAuth middleware requires a request to have
@@ -70,45 +69,46 @@ Handler<RequestEvent> requireSuperuserAuth() => Handler<RequestEvent>(
 /// This middleware is similar to [requireAuth] but
 /// for the auth record token expects to have the same id as the path
 /// parameter ownerIdPathParam (default to "id" if empty).
-Handler<RequestEvent> requireSuperuserOrOwnerAuth([String ownerIdPathParam = '']) => Handler<RequestEvent>(
+Handler<RequestEvent> requireSuperuserOrOwnerAuth([String ownerIdPathParam = '']) => BeforeHandler<RequestEvent>(
   id: defaultRequireSuperuserOrOwnerAuthMiddlewareId,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     final Record? auth = e.auth;
     if (auth == null) throw e.unauthorizedError('The request requires superuser or record authorization token.');
-    if (auth.isSuperuser()) return e.next();
+    if (auth.isSuperuser()) return true;
 
     // note: it is considered "safe" to compare only the record id
     // since the auth record ids are treated as unique across all auth collections
     if (auth.id != e.pathValue(ownerIdPathParam == '' ? 'id' : ownerIdPathParam)) {
       throw e.forbiddenError('You are not allowed to perform this request.');
     }
-    return e.next();
+    return true;
   },
 );
 
 /// RequireSameCollectionContextAuth middleware requires a request to have
 /// a valid record Authorization header and the auth record's collection to
 /// match the one from the route path parameter (default to "collection" if collectionParam is empty).
-Handler<RequestEvent> requireSameCollectionContextAuth([String collectionPathParam = '']) => Handler<RequestEvent>(
-  id: defaultRequireSameCollectionContextAuthMiddlewareId,
-  func: (RequestEvent e) {
-    final Record? auth = e.auth;
-    if (auth == null) throw e.unauthorizedError('The request requires valid record authorization token.');
+Handler<RequestEvent> requireSameCollectionContextAuth([String collectionPathParam = '']) =>
+    BeforeHandler<RequestEvent>(
+      id: defaultRequireSameCollectionContextAuthMiddlewareId,
+      before: (RequestEvent e) {
+        final Record? auth = e.auth;
+        if (auth == null) throw e.unauthorizedError('The request requires valid record authorization token.');
 
-    Collection? collection;
-    try {
-      collection = e.app.findCachedCollectionByNameOrId(
-        e.pathValue(collectionPathParam == '' ? 'collection' : collectionPathParam),
-      );
-    } on Exception {
-      // the same answer as for another collection
-    }
-    if (collection == null || auth.collection().id != collection.id) {
-      throw e.forbiddenError('The request requires auth record from ${auth.collection().name} collection.');
-    }
-    return e.next();
-  },
-);
+        Collection? collection;
+        try {
+          collection = e.app.findCachedCollectionByNameOrId(
+            e.pathValue(collectionPathParam == '' ? 'collection' : collectionPathParam),
+          );
+        } on Exception {
+          // the same answer as for another collection
+        }
+        if (collection == null || auth.collection().id != collection.id) {
+          throw e.forbiddenError('The request requires auth record from ${auth.collection().name} collection.');
+        }
+        return true;
+      },
+    );
 
 /// The "Bearer" schema prefix is not required by PocketBase and it is
 /// supported only for compatibility with the defaults of some HTTP clients.
@@ -127,35 +127,35 @@ String getAuthTokenFromRequest(RequestEvent e) => trimBearer(e.requestHeader('au
 ///
 /// Note: We don't throw an error on invalid or expired token to allow
 /// users to extend with their own custom handling in external middleware(s).
-Handler<RequestEvent> loadAuthToken() => Handler<RequestEvent>(
+Handler<RequestEvent> loadAuthToken() => BeforeHandler<RequestEvent>(
   id: defaultLoadAuthTokenMiddlewareId,
   priority: defaultLoadAuthTokenMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     // already loaded by another middleware
-    if (e.auth != null) return e.next();
+    if (e.auth != null) return true;
 
     final String token = getAuthTokenFromRequest(e);
-    if (token == '') return e.next();
+    if (token == '') return true;
 
     try {
       e.auth = e.app.findAuthRecordByToken(token, const <String>[tokenTypeAuth]);
     } on Exception catch (err) {
       e.app.logger().debug('loadAuthToken failure', <Object?>['error', err]);
     }
-    return e.next();
+    return true;
   },
 );
 
-Handler<RequestEvent> rejectUnknownToken() => Handler<RequestEvent>(
+Handler<RequestEvent> rejectUnknownToken() => BeforeHandler<RequestEvent>(
   id: defaultRejectUnknownTokenMiddlewareId,
   priority: defaultRejectUnknownTokenMiddlewarePriority,
-  func: (RequestEvent e) {
+  before: (RequestEvent e) {
     // there is a token with the request but no associated auth record,
     // meaning that most likely the token is unknown, invalid or expired
     // (e.g. the user changed their password)
     if (e.auth == null && getAuthTokenFromRequest(e) != '') {
       throw e.unauthorizedError('', const AppError('unknown authorization token'));
     }
-    return e.next();
+    return true;
   },
 );

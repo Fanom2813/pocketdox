@@ -3,7 +3,7 @@
 // Ported from: tools/router/route.go
 //
 // The route tree with its groups and middlewares. [compile] flattens it, and lib/src/http/dox_routes.dart
-// gives the result to the router of Dox, which does the matching.
+// gives the result to the router of Dox, which does the matching and runs the [BeforeHandler] middlewares.
 import 'dart:async';
 
 import '../../core/errors.dart';
@@ -13,6 +13,24 @@ import 'error.dart';
 export '../hook/hook.dart';
 export 'error.dart';
 export 'event.dart';
+
+/// Dart only: a middleware that works before the route and never after it. It answers with a [bool]: true goes on to
+/// the next middleware, false means that it answered itself (a redirect, a 204). It throws to fail the request.
+///
+/// Dox runs these as its own middleware, in a plain list in front of the controller, which stays free of Futures
+/// (see lib/src/http/dox_routes.dart). A middleware that has to wait for the rest of the chain (eg. to change its
+/// answer) is a plain [Handler] with `e.next()`. [func] makes this one work in such a chain too.
+class BeforeHandler<T extends Event> extends Handler<T> {
+  BeforeHandler({super.id, super.priority, required this.before}) : super(func: _viaNext<T>(before));
+
+  final FutureOr<bool> Function(T e) before;
+
+  static FutureOr<void> Function(T) _viaNext<T extends Event>(FutureOr<bool> Function(T) before) => (T e) {
+    final FutureOr<bool> go = before(e);
+    if (go is Future<bool>) return go.then((bool ok) => ok ? e.next() : null);
+    return go ? e.next() : null;
+  };
+}
 
 /// A route with the middlewares of all its groups, in the order they run.
 class CompiledRoute<T extends Event> {
@@ -136,9 +154,8 @@ String _join(String method, String pattern) => method == '' ? pattern : '$method
 final RegExp _placeholder = RegExp(r'\{[^}]*?(\.\.\.)?\}');
 
 /// The pattern without the names of its placeholders.
-String _normalize(String pattern) => _stripWildcard(
-  pattern,
-).replaceAllMapped(_placeholder, (Match m) => m[0] == r'{$}' ? r'{$}' : '{${m[1] ?? ''}}');
+String _normalize(String pattern) =>
+    _stripWildcard(pattern).replaceAllMapped(_placeholder, (Match m) => m[0] == r'{$}' ? r'{$}' : '{${m[1] ?? ''}}');
 
 final RegExp _wildcardPlaceholderRegex = RegExp(r'/\{.+\.\.\.\}$');
 
