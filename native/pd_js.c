@@ -1282,6 +1282,217 @@ static JSValue pd_snap_object(JSContext *ctx, JSValueConst self, int argc, JSVal
 }
 
 
+// ---- record methods in C
+//
+// The methods of a record that scripts call most (get, getString, getInt, getBool, getFloat, id, set and the
+// builder calls that return the record) are C functions on the prototype, so no script code runs for them.
+// They only handle the usual case: the values came with the record and nothing has changed them (the state of the
+// record has snap == null and snapTick == the epoch). In every other case the function of the script that
+// api.js has for the method runs, with the same arguments, so the behavior is the one of that function.
+
+// The record of a value, if its snapshot is the one that came from Dart and is still valid.
+static PdRef *pd_fresh(JSContext *ctx, PdJs *p, JSValueConst o) {
+  PdRef *ref = JS_GetOpaque(o, p->ref_class);
+  if (!ref || !ref->snap) return NULL;
+  JSValue st = JS_GetProperty(ctx, o, p->a_state);
+  if (!JS_IsObject(st)) {
+    JS_FreeValue(ctx, st);
+    return NULL;
+  }
+  JSValue sn = JS_GetProperty(ctx, st, p->a_snap), tk = JS_GetProperty(ctx, st, p->a_snapTick);
+  int64_t t = -1;
+  bool ok = JS_IsNull(sn) && JS_IsNumber(tk) && JS_ToInt64(ctx, &t, tk) == 0 && t == p->epoch;
+  JS_FreeValue(ctx, sn);
+  JS_FreeValue(ctx, tk);
+  JS_FreeValue(ctx, st);
+  return ok ? ref : NULL;
+}
+
+// Appends the call [target, method, args, 0] to the deferred ones (like pd_defer). -1: an exception.
+static int pd_defer_args(JSContext *ctx, PdJs *p, int64_t target, const char *method, size_t mn, int argc, JSValueConst *argv) {
+  PdBuf *b = &p->ops;
+  size_t mark = b->len;
+  pd_u8(b, PD_T_LIST);
+  pd_u32(b, 4);
+  pd_u8(b, PD_T_INT);
+  pd_i64(b, target);
+  pd_u8(b, PD_T_STR);
+  pd_u32(b, (uint32_t)mn);
+  pd_raw(b, method, mn);
+  pd_u8(b, PD_T_LIST);
+  pd_u32(b, (uint32_t)argc);
+  p->wire++;
+  for (int i = 0; i < argc; i++) {
+    int rc = pd_enc(ctx, p, b, argv[i], 1, false);
+    if (rc < 0) {
+      p->wire--;
+      b->len = mark;
+      return -1;
+    }
+    if (rc == 1) pd_u8(b, PD_T_NULL);
+  }
+  p->wire--;
+  pd_u8(b, PD_T_INT);
+  pd_i64(b, 0);
+  p->ops_count++;
+  return 0;
+}
+
+// What defer() of bridge.js does to the state of the target: its properties are not valid any more, and its values
+// are not either, unless the call keeps them.
+static void pd_defer_state(JSContext *ctx, PdJs *p, JSValueConst o, bool keeps) {
+  JSValue st = JS_GetProperty(ctx, o, p->a_state);
+  if (JS_IsObject(st)) {
+    JS_SetProperty(ctx, st, p->a_tick, JS_NewInt32(ctx, -1));
+    if (!keeps) JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt32(ctx, -1));
+  }
+  JS_FreeValue(ctx, st);
+}
+
+enum { PD_M_GET, PD_M_STRING, PD_M_BOOL, PD_M_INT, PD_M_FLOAT, PD_M_ID, PD_M_SET };
+
+// data[0]: the function of the script that does the same, data[1]: flush() of bridge.js
+static JSValue pd_record_method(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv, int magic, JSValueConst *data) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdRef *ref = NULL;
+  const char *key = "id";
+  size_t kn = 2;
+  PdRd r;
+  size_t at;
+  bool own_key = false;
+  if (magic != PD_M_ID) {
+    if (argc < 1 || !JS_IsString(argv[0])) goto fallback;
+  }
+  ref = pd_fresh(ctx, p, self);
+  if (!ref) goto fallback;
+  if (magic != PD_M_ID) {
+    key = JS_ToCStringLen(ctx, &kn, argv[0]);
+    if (!key) return JS_EXCEPTION;
+    own_key = true;
+  }
+  if (magic == PD_M_SET) {
+    if (p->wire > 0) {
+      JS_FreeCString(ctx, key);
+      return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
+    }
+    JSValue args[2] = {argv[0], argc > 1 ? argv[1] : JS_UNDEFINED};
+    int64_t epoch = p->epoch;
+    if (pd_defer_args(ctx, p, ref->id, "set", 3, 2, args) < 0) {
+      JS_FreeCString(ctx, key);
+      return JS_EXCEPTION;
+    }
+    pd_defer_state(ctx, p, self, false);
+    bool expand = kn == 6 && memcmp(key, "expand", 6) == 0;
+    // (a modifier is not part of the field: "tags+", "+tags", "tags-")
+    const char *name = key;
+    size_t nn = kn;
+    if (nn && name[0] == '+') { name++; nn--; }
+    if (nn && (name[nn - 1] == '+' || name[nn - 1] == '-')) nn--;
+    if (p->ops.len > 500000) {
+      JSValue v = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
+      if (JS_IsException(v)) {
+        JS_FreeCString(ctx, key);
+        return v;
+      }
+      JS_FreeValue(ctx, v);
+    }
+    if (!expand) {
+      while (pd_snap_find(ref, name, nn, &r, &at)) ref->snap[at] = PD_DROPPED;
+      JSValue st = JS_GetProperty(ctx, self, p->a_state);
+      if (JS_IsObject(st)) JS_SetProperty(ctx, st, p->a_snapTick, JS_NewInt64(ctx, epoch));
+      JS_FreeValue(ctx, st);
+    }
+    JS_FreeCString(ctx, key);
+    return JS_UNDEFINED;
+  }
+  bool found = pd_snap_find(ref, key, kn, &r, &at);
+  if (own_key) JS_FreeCString(ctx, key);
+  if (!found || r.pos >= r.len) goto fallback;
+  uint8_t tag = r.p[r.pos];
+  switch (magic) {
+    case PD_M_GET:
+    case PD_M_ID:
+      return pd_dec(ctx, p, &r, 1);
+    case PD_M_STRING:
+      if (tag == PD_T_STR) return pd_dec(ctx, p, &r, 1);
+      break;
+    case PD_M_BOOL:
+      if (tag == PD_T_TRUE || tag == PD_T_FALSE) return JS_NewBool(ctx, tag == PD_T_TRUE);
+      break;
+    case PD_M_INT:
+    case PD_M_FLOAT:
+      if (tag == PD_T_INT) return pd_dec(ctx, p, &r, 1);
+      if (tag == PD_T_F64) {
+        double d;
+        if (r.pos + 9 > r.len) break;
+        memcpy(&d, r.p + r.pos + 1, 8);
+        return JS_NewFloat64(ctx, magic == PD_M_INT ? trunc(d) : d);
+      }
+      break;
+  }
+fallback:
+  return JS_Call(ctx, data[0], self, argc, argv);
+}
+
+// __nativeRecord(proto, [get, set, getString, getBool, getInt, getFloat, id getter, id setter, flush]) puts the C
+// functions on the prototype of records, with the functions of the script as their fallback.
+static JSValue pd_native_record(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  static const struct { const char *name; int magic, length; } m[] = {
+    {"get", PD_M_GET, 1}, {"set", PD_M_SET, 2}, {"getString", PD_M_STRING, 1}, {"getBool", PD_M_BOOL, 1},
+    {"getInt", PD_M_INT, 1}, {"getFloat", PD_M_FLOAT, 1},
+  };
+  JSValue fl = JS_GetPropertyUint32(ctx, argv[1], 8);
+  (void)self, (void)argc;
+  for (int i = 0; i < 6; i++) {
+    JSValue d[2] = {JS_GetPropertyUint32(ctx, argv[1], (uint32_t)i), fl};
+    JSValue f = JS_NewCFunctionData(ctx, pd_record_method, m[i].length, m[i].magic, 2, (JSValueConst *)d);
+    JS_FreeValue(ctx, d[0]);
+    JS_DefinePropertyValueStr(ctx, argv[0], m[i].name, f, JS_PROP_C_W_E);
+  }
+  JSValue d[2] = {JS_GetPropertyUint32(ctx, argv[1], 6), fl};
+  JSValue getter = JS_NewCFunctionData(ctx, pd_record_method, 0, PD_M_ID, 2, (JSValueConst *)d);
+  JSValue setter = JS_GetPropertyUint32(ctx, argv[1], 7);
+  JSAtom id = JS_NewAtom(ctx, "id");
+  JS_DefinePropertyGetSet(ctx, argv[0], id, getter, setter, JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+  JS_FreeAtom(ctx, id);
+  JS_FreeValue(ctx, d[0]);
+  JS_FreeValue(ctx, fl);
+  return JS_UNDEFINED;
+}
+
+// The function of a builder method (it keeps its call for later and gives back the record): data[0] is the name of
+// the method, data[1] flush() of bridge.js. With magic 1 the call changes no value of the record.
+static JSValue pd_self_method(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv, int magic, JSValueConst *data) {
+  PdJs *p = JS_GetContextOpaque(ctx);
+  PdRef *ref = JS_GetOpaque(self, p->ref_class);
+  size_t mn;
+  if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
+  const char *method = JS_ToCStringLen(ctx, &mn, data[0]);
+  if (!method) return JS_EXCEPTION;
+  if (!ref) {
+    JSValue e = JS_ThrowTypeError(ctx, "Value is not an object of the right type to call %s", method);
+    JS_FreeCString(ctx, method);
+    return e;
+  }
+  int rc = pd_defer_args(ctx, p, ref->id, method, mn, argc, argv);
+  JS_FreeCString(ctx, method);
+  if (rc < 0) return JS_EXCEPTION;
+  pd_defer_state(ctx, p, self, magic == 1);
+  if (p->ops.len > 500000) {
+    JSValue v = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(v)) return v;
+    JS_FreeValue(ctx, v);
+  }
+  return JS_DupValue(ctx, self);
+}
+
+// __selfFn(name, keepsValues, flush) gives the function of a builder method.
+static JSValue pd_self_fn(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
+  JSValue d[2] = {argv[0], argv[2]};
+  (void)self, (void)argc;
+  return JS_NewCFunctionData(ctx, pd_self_method, 0, JS_ToBool(ctx, argv[1]) ? 1 : 0, 2, (JSValueConst *)d);
+}
+
 static JSValue pd_send_fn(JSContext *ctx, JSValueConst self, int argc, JSValueConst *argv) {
   PdJs *p = JS_GetContextOpaque(ctx);
   if (p->wire > 0) return JS_ThrowTypeError(ctx, "a host call can not run while a value is being sent");
@@ -1537,6 +1748,8 @@ PD_API PdJs *pd_js_new(int64_t limit_ms, int64_t memory_mb) {
   JS_SetPropertyStr(p->ctx, g, "__snapGet", JS_NewCFunction(p->ctx, pd_snap_get, "__snapGet", 2));
   JS_SetPropertyStr(p->ctx, g, "__snapDrop", JS_NewCFunction(p->ctx, pd_snap_drop, "__snapDrop", 2));
   JS_SetPropertyStr(p->ctx, g, "__snapObject", JS_NewCFunction(p->ctx, pd_snap_object, "__snapObject", 1));
+  JS_SetPropertyStr(p->ctx, g, "__nativeRecord", JS_NewCFunction(p->ctx, pd_native_record, "__nativeRecord", 2));
+  JS_SetPropertyStr(p->ctx, g, "__selfFn", JS_NewCFunction(p->ctx, pd_self_fn, "__selfFn", 3));
   JS_SetPropertyStr(p->ctx, g, "__mark", JS_NewCFunction(p->ctx, pd_mark, "__mark", 2));
   JS_SetPropertyStr(p->ctx, g, "__wire", JS_NewCFunction(p->ctx, pd_wire, "__wire", 0));
   JS_SetPropertyStr(p->ctx, g, "__bind", JS_NewCFunction(p->ctx, pd_bind, "__bind", 1));
