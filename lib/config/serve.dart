@@ -40,7 +40,7 @@ class ServeConfig {
   /// AllowedOrigins is an optional list of CORS origins (default to "*").
   final List<String> allowedOrigins;
 
-  /// The number of isolates (threads) that answer requests. Default: one per CPU, up to 8.
+  /// The number of isolates (threads) that answer requests. Default: twice the CPUs the process may use, from 2 to 8.
   final int? isolates;
 
   /// The address of the app itself. With HTTPS the HTTP one only redirects.

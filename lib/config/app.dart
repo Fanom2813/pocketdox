@@ -1,5 +1,4 @@
 // Dart only: the Dox config of PocketDox.
-import 'dart:io';
 import 'dart:math';
 
 import 'package:dox_core/dox_core.dart';
@@ -44,8 +43,11 @@ class PocketConfig extends AppConfig {
          serverPort: port,
          http2: certificatePath != null,
          tls: certificatePath == null ? null : TlsOptions(certificatePath: certificatePath, keyPath: keyPath!),
-         // The Dart VM runs at most 8 isolates of one program at the same time, more only cost memory.
-         totalIsolate: isolates ?? min(Platform.numberOfProcessors, 8),
+         // An isolate waits for its helper thread between two batches of requests, so with one isolate per CPU the
+         // CPUs sit idle (benchmark on 3 CPUs, health: 4 isolates 72k req/s, 6 87k, 8 95k). Twice the CPUs the process
+         // may use (taskset, cpuset and a cgroup quota count, Platform.numberOfProcessors does not). The Dart VM runs
+         // at most 8 isolates of one program at the same time, more only cost memory.
+         totalIsolate: isolates ?? min(max(Processors.available * 2, 2), 8),
          // (the realtime one needs the app of the first)
          providers: <DoxProvider>[
            if (provider != null) ...<DoxProvider>[provider, RealtimeProvider(allowedOrigins: provider.allowedOrigins)],

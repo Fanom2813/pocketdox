@@ -30,7 +30,7 @@ dart build cli -t bin/pocketdox.dart -o build
 
 Copy the whole `bundle` folder to install it: the program needs the files in `lib`. On the first start it prints a
 link to create the first superuser. `pocketdox --help` lists the commands, which are the ones of PocketBase. Only
-`serve --isolates` is new: the number of threads that answer requests (default: one per CPU, up to 8).
+`serve --isolates` is new: the number of threads that answer requests (default: twice the CPUs the process may use, from 2 to 8).
 
 By default `pb_data`, `pb_hooks`, `pb_migrations` and `pb_public` are next to the program.
 
