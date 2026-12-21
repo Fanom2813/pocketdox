@@ -70,7 +70,6 @@ typedef struct PdRef {
 #endif
 #define PD_ATOM_KEY 31
 #define PD_ATOM_SLOTS 256
-#define PD_TASK_POOL 64
 
 typedef struct {
   JSRuntime *rt;
@@ -101,8 +100,6 @@ typedef struct {
   size_t type_count, type_cap;
   // Atoms of the keys of decoded maps and of handler names: the records of a collection share their keys.
   struct { uint8_t len; char key[PD_ATOM_KEY]; JSAtom atom; } atoms[PD_ATOM_SLOTS];
-  PdTask *free_tasks; // finished tasks, reused
-  int free_task_count;
   uint32_t polls;
 } PdJs;
 
@@ -1559,11 +1556,6 @@ PD_API void pd_js_free(PdJs *p) {
   JSAtom atoms[] = {p->a_toJSON, p->a_state, p->a_tick, p->a_props, p->a_snap, p->a_snapTick, p->a_group, p->a_o, p->a_i, p->a_v, p->a_lon, p->a_lat, p->a_m, p->a_s};
   for (size_t i = 0; i < sizeof(atoms) / sizeof(atoms[0]); i++) if (atoms[i]) JS_FreeAtom(p->ctx, atoms[i]);
   for (int i = 0; i < PD_ATOM_SLOTS; i++) if (p->atoms[i].len) JS_FreeAtom(p->ctx, p->atoms[i].atom);
-  while (p->free_tasks) {
-    PdTask *t = p->free_tasks;
-    p->free_tasks = t->next_ready;
-    free(t);
-  }
   free(p->out.p);
   free(p->ops.p);
   JS_FreeContext(p->ctx);
@@ -1583,14 +1575,7 @@ static char *pd_copy(const char *s, size_t n) {
 
 // kind PD_EVAL and PD_SCRIPT: a = source, b = file name. kind PD_CALL: a = global function, b = JSON argument.
 PD_API PdTask *pd_js_start(PdJs *p, int32_t kind, const char *a, int64_t alen, const char *b, int64_t blen) {
-  PdTask *t = p->free_tasks;
-  if (t) {
-    p->free_tasks = t->next_ready;
-    p->free_task_count--;
-    memset(t, 0, sizeof(PdTask));
-  } else {
-    t = calloc(1, sizeof(PdTask));
-  }
+  PdTask *t = calloc(1, sizeof(PdTask));
   t->js = p;
   t->ctx = p->ctx;
   t->kind = kind;
@@ -1655,13 +1640,6 @@ PD_API void pd_js_task_free(PdTask *t) {
   if (t->co) mco_destroy(t->co);
   free(t->a);
   if (!t->borrowed) free(t->b);
-  PdJs *p = t->js;
-  if (p && p->free_task_count < PD_TASK_POOL) {
-    t->next_ready = p->free_tasks;
-    p->free_tasks = t;
-    p->free_task_count++;
-    return;
-  }
   free(t);
 }
 
