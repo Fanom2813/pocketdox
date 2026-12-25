@@ -488,6 +488,10 @@ class JsEngine {
     } finally {
       _putBack(w);
     }
+    return _started(t);
+  }
+
+  FutureOr<Object?> _started(Pointer<JsTask> t) {
     final FutureOr<Object?> r = _drive(t, null);
     _resumeReady();
     return r;

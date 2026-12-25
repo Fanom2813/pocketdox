@@ -229,11 +229,14 @@ void _write(JsonWriter out, Object? value, _Fields fields) {
   }
 }
 
+/// A writer that has to see each key, so an object can not give it several fields in one [JsonRun].
+abstract interface class KeyJsonWriter implements JsonWriter {}
+
 /// Passes on only the picked fields of an object that writes itself.
 ///
 /// The object has to use [key] and then one value. A modifier is applied to the
 /// single values, not to an object that is written with a nested [startObject].
-final class _PickWriter implements JsonWriter {
+final class _PickWriter implements KeyJsonWriter {
   _PickWriter(this._out, _Fields fields) : _next = fields;
 
   final JsonWriter _out;

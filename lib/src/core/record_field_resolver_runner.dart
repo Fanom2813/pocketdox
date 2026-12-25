@@ -437,7 +437,7 @@ class FieldRunner {
         ..registerJoin(jsonEach(column), je)
         ..registerJoin(table, newAlias, newExp('[[$newAlias.id]] = [[$je.value]]'));
     } else {
-      resolver.registerJoin(table, newAlias, newExp('[[$newAlias.id]] = [[$column]]'));
+      resolver.registerJoin(table, newAlias, newExp('[[$newAlias.id]] = [[$column]]'), !rel.isView());
     }
     _collectionName = rel.name;
     _alias = newAlias;

@@ -57,6 +57,11 @@ class Handler<T extends Event> {
   ///
   /// If 0, the handler will be executed in the same order it was registered.
   int priority;
+
+  /// Dart only: what can run this handler for many events in one call (a function of a script), see
+  /// [Hook.batchable]. The handler is only for the events with one of the [batchTags].
+  Object? batch;
+  List<String> batchTags = const <String>[];
 }
 
 abstract interface class _Chain {
@@ -104,7 +109,11 @@ class Hook<T extends Event> {
     const <FutureOr<void> Function(Object?)>[],
   );
 
+  /// The handlers when all of them have a [Handler.batch], else null.
+  List<Handler<T>>? batchable;
+
   void _changed() {
+    batchable = _handlers.isNotEmpty && _handlers.every((Handler<T> h) => h.batch != null) ? _handlers : null;
     _chain = _Handlers<T>(<FutureOr<void> Function(T)>[
       for (final Handler<T> h in _handlers) h.func,
     ]);

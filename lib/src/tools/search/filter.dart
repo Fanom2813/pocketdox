@@ -72,7 +72,41 @@ extension type const FilterData(String raw) {
     }
     return _Builder(fieldResolver, maxExpressions).build(data);
   }
+
+  /// Dart only: the parts of a filter that only compares a path with a constant that is not empty, eg.
+  /// `author.organization.name != "test"`. Then [head] is `author` and [build] makes the same comparison for
+  /// `organization.name`. Else null.
+  ({String head, bool equal, Expression Function(FieldResolver) build})? pathComparison() {
+    final List<fexpr.ExprGroup> data = _parsedFilterData.get(raw) ?? fexpr.parse(raw);
+    if (data.length != 1) return null;
+    final Object item = data.single.item;
+    if (item is! fexpr.Expr || item.left.type != TokenType.identifier) return null;
+    final bool? equal = switch (item.op) {
+      SignOp.eq || SignOp.anyEq => true,
+      SignOp.neq || SignOp.anyNeq => false,
+      _ => null,
+    };
+    final Token right = item.right;
+    final bool constant = switch (right.type) {
+      TokenType.text => right.literal.isNotEmpty,
+      TokenType.number => true,
+      TokenType.identifier => right.literal == 'true' || right.literal == 'false',
+      _ => false,
+    };
+    // (a modifier can give a value for a missing record, eg. the length 0)
+    final RegExpMatch? path = _plainPath.firstMatch(item.left.literal);
+    if (equal == null || !constant || path == null) return null;
+    final fexpr.Expr rest = fexpr.Expr(Token(TokenType.identifier, path[2]!), item.op, right);
+    return (
+      head: path[1]!,
+      equal: equal,
+      build: (FieldResolver r) =>
+          _Builder(r, 1).build(<fexpr.ExprGroup>[fexpr.ExprGroup(JoinOp.and, rest)]),
+    );
+  }
 }
+
+final RegExp _plainPath = RegExp(r'^(\w+)\.(\w+(?:\.\w+)*)$');
 
 String _replacementText(String key, Object? v) {
   if (v == null) return 'null';

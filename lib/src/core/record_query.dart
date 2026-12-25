@@ -71,6 +71,12 @@ extension AppRecords on BaseApp {
     List<QueryFilter> filters = const <QueryFilter>[],
   ]) {
     final Collection c = _collection(collectionModelOrIdentifier);
+    if (filters.isEmpty && recordIds.length > 1) {
+      // the same statement as below, with no name for each id
+      final String t = quoteSimpleTableName(c.name);
+      final String marks = '?${', ?' * (recordIds.length - 1)}';
+      return newRecordsFromRows(c, concurrentDB().executor.query('SELECT $t.* FROM $t WHERE $t.`id` IN ($marks)', recordIds));
+    }
     final SelectQuery q = recordQuery(c).andWhere(inExp('${c.name}.id', recordIds));
     for (final QueryFilter f in filters) {
       f(q);

@@ -120,6 +120,7 @@ class Provider {
   final FieldResolver _fieldResolver;
   SelectQuery? _query;
   String _countCol = 'id';
+  SelectQuery? Function(SelectQuery query, bool filtered)? _countQuery;
   List<SortField> _sort = <SortField>[];
   List<FilterData> _filter = <FilterData>[];
   int _page = 1;
@@ -161,6 +162,13 @@ class Provider {
   /// This field is ignored if skipTotal is true.
   Provider countCol(String name) {
     _countCol = name;
+    return this;
+  }
+
+  /// Dart only: a faster query for the total. It gets the query of the items, and whether the client gave a filter.
+  /// With null the usual one runs.
+  Provider countQuery(SelectQuery? Function(SelectQuery query, bool filtered) build) {
+    _countQuery = build;
     return this;
   }
 
@@ -289,15 +297,15 @@ class Provider {
       final List<String> from = modelsQuery.info().from;
       if (from.isNotEmpty) countCol = '${aliasOrIdentifier(from[0])}.$countCol';
 
-      totalItems = toInt(
-        modelsQuery
-            .clone()
-            .distinct(false)
-            .select(<String>['COUNT(DISTINCT [[$countCol]])'])
-            .groupBy(const <String>[])
-            .orderBy(const <String>[])
-            .row()[0],
-      );
+      final SelectQuery count =
+          _countQuery?.call(modelsQuery, _filter.isNotEmpty) ??
+          modelsQuery
+              .clone()
+              .distinct(false)
+              .select(<String>['COUNT(DISTINCT [[$countCol]])'])
+              .groupBy(const <String>[])
+              .orderBy(const <String>[]);
+      totalItems = toInt(count.row()[0]);
       totalPages = (totalItems + _perPage - 1) ~/ _perPage;
     }
 

@@ -146,7 +146,7 @@ extension AppExpand on BaseApp {
       }
 
       // update the expanded data
-      model.setExpand(<String, Object?>{...model.expand(), name: relField.isMultiple() ? valid : valid.first});
+      model.putExpand(name, relField.isMultiple() ? valid : valid.first);
     }
   }
 

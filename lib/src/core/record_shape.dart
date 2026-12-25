@@ -1,11 +1,47 @@
 // Dart only: what all records of one collection have in common. Go looks the
 // fields up by name for every record value, here that work is done once.
+import 'dart:convert';
+
+import 'package:dox_annotation/dox_annotation.dart' show JsonRun;
+
 import 'collection_model.dart';
 import 'field.dart';
 import 'record_model.dart';
 
 /// A property of the exported JSON: a field, or one of the added properties when [index] is negative.
 typedef ExportItem = ({String name, int index, bool hidden});
+
+/// The JSON of a record without changed visibility: the fixed parts, and the property that comes after each of them.
+class RecordJson {
+  RecordJson._(this.collectionId, this.collectionName, List<ExportItem> export, bool withExpand) {
+    final StringBuffer text = StringBuffer('{');
+    bool first = true;
+    for (final ExportItem item in export) {
+      if (item.hidden || item.index == RecordShape.exportExpand && !withExpand) continue;
+      if (!first) text.write(',');
+      first = false;
+      text.write('${jsonEncode(item.name)}:');
+      switch (item.index) {
+        case RecordShape.exportCollectionId:
+          text.write(jsonEncode(collectionId));
+        case RecordShape.exportCollectionName:
+          text.write(jsonEncode(collectionName));
+        default:
+          before.add(JsonRun(text.toString()));
+          items.add(item);
+          text.clear();
+      }
+    }
+    text.write('}');
+    end = JsonRun(text.toString());
+  }
+
+  final String collectionId;
+  final String collectionName;
+  final List<JsonRun> before = <JsonRun>[];
+  final List<ExportItem> items = <ExportItem>[];
+  late final JsonRun end;
+}
 
 class RecordShape {
   RecordShape._(Collection c)
@@ -75,6 +111,18 @@ class RecordShape {
 
   /// The exported properties, sorted by name.
   late final List<ExportItem> export;
+
+  RecordJson? _json;
+  RecordJson? _jsonWithExpand;
+
+  /// The fixed parts of the JSON of the records of [c].
+  RecordJson json(Collection c, {required bool withExpand}) {
+    final RecordJson? known = withExpand ? _jsonWithExpand : _json;
+    // (a rename does not change the shape)
+    if (known != null && known.collectionName == c.name && known.collectionId == c.id) return known;
+    final RecordJson made = RecordJson._(c.id, c.name, export, withExpand);
+    return withExpand ? _jsonWithExpand = made : _json = made;
+  }
 
   List<Object?>? _defaults;
 

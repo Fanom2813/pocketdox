@@ -26,7 +26,7 @@ class Log {
 
 /// Options for the [BatchHandler].
 class BatchOptions {
-  BatchOptions({required this.writeFunc, this.beforeAddFunc, this.level = levelInfo, int batchSize = 100})
+  BatchOptions({required this.writeFunc, this.beforeAddFunc, this.flushFunc, this.level = levelInfo, int batchSize = 100})
     : batchSize = batchSize == 0 ? 100 : batchSize;
 
   /// Processes the batched logs.
@@ -39,6 +39,9 @@ class BatchOptions {
   ///
   /// Return false to skip adding the log into the batch queue.
   final bool Function(Log log)? beforeAddFunc;
+
+  /// Dart only: writes the logs that [beforeAddFunc] took and keeps itself, for [BatchHandler.writeAll].
+  final FutureOr<void> Function(bool block)? flushFunc;
 
   /// The minimum level to log. Logs with lower levels are discarded.
   int level;
@@ -99,10 +102,12 @@ class BatchHandler {
   FutureOr<void> writeAll({bool block = false}) {
     // the most top level handler is holding the logs queue
     if (parent case final BatchHandler p) return p.writeAll(block: block);
-    if (logs.isEmpty) return null;
+    final FutureOr<void> flushed = options.flushFunc?.call(block);
+    if (logs.isEmpty) return flushed;
     final List<Log> batch = logs;
     logs = <Log>[];
-    return options.writeFunc(batch, block);
+    final FutureOr<void> written = options.writeFunc(batch, block);
+    return flushed is Future<void> ? flushed.then((_) => written) : written;
   }
 }
 

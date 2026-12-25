@@ -115,6 +115,77 @@ void main() {
     expect(write.query('SELECT v FROM t ORDER BY id', const <Object?>[]).length, 2);
   });
 
+  // Writes that come while another one has the write gate share one transaction.
+  group('writes at the same time', () {
+    /// Starts [n] inserts that all have to wait.
+    Future<List<Object?>> together(int n, FutureOr<Object?> Function(int i) op) async {
+      final Completer<void> finish = Completer<void>(), inTx = Completer<void>();
+      final Future<void> tx = write.transaction((DbExecutor db) {
+        inTx.complete();
+        return finish.future;
+      });
+      await inTx.future;
+      final Future<List<Object?>> all = Future.wait(<Future<Object?>>[
+        for (int i = 0; i < n; i++)
+          Future<Object?>.sync(() => op(i)).then((Object? v) => v, onError: (Object e) => e),
+      ]);
+      finish.complete();
+      await tx;
+      return all;
+    }
+
+    test('are all done, and other connections see them after their answer', () async {
+      final List<Object?> r = await together(
+        500,
+        (int i) => write.execute('INSERT INTO t (id, v) VALUES (?, ?)', <Object?>[i + 1, 'v$i']),
+      );
+      expect(r, everyElement(1));
+      final Database other = sqlite3.open('${dir.path}/data.db');
+      addTearDown(other.close);
+      expect(other.select('SELECT count(*) AS n, max(id) AS m FROM t').first.values, <Object?>[500, 500]);
+    });
+
+    test('fail alone', () async {
+      await write.execute("INSERT INTO t (id, v) VALUES (5, 'old')", const <Object?>[]);
+      final List<Object?> r = await together(
+        10,
+        (int i) => write.execute('INSERT INTO t (id, v) VALUES (?, ?)', <Object?>[i, 'v$i']),
+      );
+      expect(r[5], isA<Exception>());
+      expect(r.where((Object? v) => v == 1).length, 9);
+      expect(write.query('SELECT v FROM t WHERE id = 5', const <Object?>[]).rows.first.first, 'old');
+      expect(write.query('SELECT * FROM t', const <Object?>[]).length, 10);
+    });
+
+    test('are done alone when one of them ends the transaction', () async {
+      await write.execute(
+        "CREATE TRIGGER no BEFORE INSERT ON t WHEN NEW.v = 'v5' BEGIN SELECT RAISE(ROLLBACK, 'no v5'); END",
+        const <Object?>[],
+      );
+      final List<Object?> r = await together(
+        10,
+        (int i) => write.execute('INSERT INTO t (id, v) VALUES (?, ?)', <Object?>[i, 'v$i']),
+      );
+      expect('${r[5]}', contains('no v5'));
+      expect(r.where((Object? v) => v == 1).length, 9);
+      expect(write.query('SELECT * FROM t', const <Object?>[]).length, 9);
+    });
+
+    test('are each done once, next to transactions and scripts', () async {
+      await write.execute("INSERT INTO t (id, v) VALUES (1, '')", const <Object?>[]);
+      await together(30, (int i) {
+        final String add = "UPDATE t SET v = v || '${String.fromCharCode(65 + i)}' WHERE id = 1";
+        return switch (i % 3) {
+          0 => write.execute(add, const <Object?>[]),
+          1 => write.transaction((DbExecutor tx) => tx.execute(add, const <Object?>[])),
+          _ => write.execute('$add; SELECT 1', const <Object?>[]),
+        };
+      });
+      final String v = write.query('SELECT v FROM t WHERE id = 1', const <Object?>[]).rows.first.first! as String;
+      expect((v.split('')..sort()).join(), String.fromCharCodes(<int>[for (int i = 0; i < 30; i++) 65 + i]));
+    });
+  });
+
   test('the write gate of the isolates', () async {
     final int a = gateSlot(0x1234567890abcdef), b = gateSlot(0x1234567890abcdee);
     if (a < 0 || b < 0) {

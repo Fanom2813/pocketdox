@@ -37,7 +37,9 @@ class TaggedHook<T extends Event> {
   /// Similar to [Hook.bind] with the difference that the handler function is
   /// invoked only if the event data tags satisfy [canTriggerOn].
   String bind(Handler<T> handler) {
-    handler.func = _wrap(handler.func);
+    handler
+      ..func = _wrap(handler.func)
+      ..batchTags = _tags;
     return _mainHook.bind(handler);
   }
 
@@ -54,6 +56,9 @@ class TaggedHook<T extends Event> {
 
   /// See [Hook.length].
   int length() => _mainHook.length();
+
+  /// See [Hook.batchable].
+  List<Handler<T>>? get batchable => _mainHook.batchable;
 
   /// See [Hook.trigger].
   FutureOr<void> trigger(T event, [FutureOr<void> Function(T)? last]) =>

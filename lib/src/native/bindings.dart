@@ -142,3 +142,47 @@ external void sqliteInterrupt(Pointer<Void> db);
 
 @Native<Pointer<Uint8> Function()>(symbol: 'pd_ui', isLeaf: true)
 external Pointer<Uint8> uiData();
+
+// The functions of SQLite for native/pd_logs.c. Dart only takes their addresses.
+@Native<Int Function(Pointer<Char>, Pointer<Pointer<Void>>, Int, Pointer<Char>)>(symbol: 'sqlite3_open_v2', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteOpenV2(Pointer<Char> a, Pointer<Pointer<Void>> b, int c, Pointer<Char> d);
+@Native<Int Function(Pointer<Void>)>(symbol: 'sqlite3_close_v2', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteCloseV2(Pointer<Void> a);
+@Native<Int Function(Pointer<Void>, Pointer<Char>, Int, Pointer<Pointer<Void>>, Pointer<Pointer<Char>>)>(symbol: 'sqlite3_prepare_v2', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqlitePrepareV2(Pointer<Void> a, Pointer<Char> b, int c, Pointer<Pointer<Void>> d, Pointer<Pointer<Char>> e);
+@Native<Int Function(Pointer<Void>, Int, Pointer<Char>, Int, Pointer<Void>)>(symbol: 'sqlite3_bind_text', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteBindText(Pointer<Void> a, int b, Pointer<Char> c, int d, Pointer<Void> e);
+@Native<Int Function(Pointer<Void>, Int, Int64)>(symbol: 'sqlite3_bind_int64', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteBindInt64(Pointer<Void> a, int b, int c);
+@Native<Int Function(Pointer<Void>)>(symbol: 'sqlite3_step', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteStep(Pointer<Void> a);
+@Native<Int Function(Pointer<Void>)>(symbol: 'sqlite3_reset', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteReset(Pointer<Void> a);
+@Native<Int Function(Pointer<Void>)>(symbol: 'sqlite3_finalize', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external int _sqliteFinalize(Pointer<Void> a);
+@Native<Pointer<Char> Function(Pointer<Void>)>(symbol: 'sqlite3_errmsg', assetId: 'package:sqlite3/src/ffi/libsqlite3.g.dart')
+external Pointer<Char> _sqliteErrmsg(Pointer<Void> a);
+
+/// In the order of `Sqlite` in native/pd_logs.c.
+final List<Pointer<Void>> sqliteFunctions = <Pointer<Void>>[
+  Native.addressOf<NativeFunction<Int Function(Pointer<Char>, Pointer<Pointer<Void>>, Int, Pointer<Char>)>>(_sqliteOpenV2).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>)>>(_sqliteCloseV2).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>, Pointer<Char>, Int, Pointer<Pointer<Void>>, Pointer<Pointer<Char>>)>>(_sqlitePrepareV2).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>, Int, Pointer<Char>, Int, Pointer<Void>)>>(_sqliteBindText).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>, Int, Int64)>>(_sqliteBindInt64).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>)>>(_sqliteStep).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>)>>(_sqliteReset).cast(),
+  Native.addressOf<NativeFunction<Int Function(Pointer<Void>)>>(_sqliteFinalize).cast(),
+  Native.addressOf<NativeFunction<Pointer<Char> Function(Pointer<Void>)>>(_sqliteErrmsg).cast(),
+];
+
+@Native<Pointer<Void> Function(Pointer<Utf8>, Int32, Pointer<Pointer<Void>>)>(symbol: 'pd_logs_open', isLeaf: true)
+external Pointer<Void> logsOpen(Pointer<Utf8> path, int gate, Pointer<Pointer<Void>> sqlite);
+@Native<Int64 Function(Pointer<Void>, Pointer<Uint8>, Int64, Int64)>(symbol: 'pd_logs_add', isLeaf: true)
+external int logsAdd(Pointer<Void> logs, Pointer<Uint8> data, int len, int rows);
+@Native<Int32 Function(Pointer<Void>, Int64)>(symbol: 'pd_logs_done', isLeaf: true)
+external int logsDone(Pointer<Void> logs, int n);
+@Native<Void Function(Pointer<Void>)>(symbol: 'pd_logs_close', isLeaf: true)
+external void logsClose(Pointer<Void> logs);
+@Native<Int64 Function()>(symbol: 'pd_logs_closing', isLeaf: true)
+external int logsClosing();

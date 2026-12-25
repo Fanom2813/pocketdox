@@ -15,7 +15,7 @@ Future<void> main(List<String> args) {
     await CBuilder.library(
       name: 'pocketdox',
       assetName: 'src/native/bindings.dart',
-      sources: <String>['native/pd_js.c', 'native/pd_shared.c', 'native/pd_ui.c'],
+      sources: <String>['native/pd_js.c', 'native/pd_shared.c', 'native/pd_logs.c', 'native/pd_ui.c'],
       // (not in `includes`: the hook would see its own output as a changed input and run again every time)
       includes: <String>['native'],
       defines: <String, String?>{'PD_UI_BIN': '"${ui.path.replaceAll(r'\', '/')}"'},

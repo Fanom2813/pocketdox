@@ -1,4 +1,5 @@
 // Ported from: core/events.go
+import 'dart:async';
 import '../tools/auth/auth.dart' as auth;
 import '../tools/filesystem/filesystem.dart' as filesystem;
 import '../tools/hook/hook.dart';
@@ -215,6 +216,27 @@ void syncCollectionEventWithModelEvent(CollectionEvent ce, ModelEvent me) {
 
 class RecordEnrichEvent extends AppEvent with RecordEventData {
   late RequestInfo requestInfo;
+}
+
+/// Dart only: runs the enrich hooks of a whole list in one call. A `Handler.batch` of the hook has one.
+abstract interface class EnrichBatcher {
+  /// The most handlers of one call.
+  static const int maxHandlers = 10;
+
+  /// Does the same as the `trigger` of each event, one in the other, and then [last]. The [handlers] are the
+  /// `Handler.batch` of this batcher, and all [records] are of one collection.
+  FutureOr<void> enrich(
+    App app,
+    RequestInfo info,
+    List<Record> records,
+    List<Object> handlers,
+    FutureOr<void> Function() last,
+  );
+}
+
+/// A `Handler.batch` of an enrich hook.
+abstract interface class EnrichBatchHandler {
+  EnrichBatcher get batcher;
 }
 
 // -------------------------------------------------------------------

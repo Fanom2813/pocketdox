@@ -95,3 +95,9 @@ onRecordCreate((e) => {
 
 Arguments and results are JSON values, bytes or objects such as records. With a `Future` only the calling script
 waits. Use `Isolate.run()` in Dart for work that takes longer than a few milliseconds.
+
+## Enrich hooks of a list
+
+All records of a list go to the `onRecordEnrich` handlers in one call when every handler can do that. This
+needs handlers that end with `return e.next()` and have no `await`, `try` or comment. Other handlers do the
+same, with one call for each record. Up to 64 records share the time limit of a call.

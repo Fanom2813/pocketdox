@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../tools/dbx/dbx.dart';
 import '../tools/hook/hook.dart';
 import '../tools/logger/logger.dart' as log;
@@ -13,6 +15,7 @@ import 'db_connect.dart';
 import 'events.dart';
 import 'log_model.dart';
 import 'log_printer.dart';
+import 'log_writer.dart';
 
 /// getLoggerMinLevel returns the logger min level based on the
 /// app configurations (dev mode, settings, etc.).
@@ -36,6 +39,9 @@ log.Logger initLogger(BaseApp app) {
   late final log.BatchHandler handler;
   // the writes that nobody waits for; the flush before the stop waits for them, as the db is closed after it
   final Set<Future<void>> pending = <Future<void>>{};
+
+  // the thread that writes the logs, unless a hook wants them as models
+  final LogWriter? writer = LogWriter.open(app, p.join(app.dataDir(), auxDBFilename));
 
   Future<void> writeLogs(List<log.Log> logs) async {
     if (!app.isBootstrapped() || app.settings().logs.maxDays == 0) return;
@@ -66,7 +72,17 @@ log.Logger initLogger(BaseApp app) {
             handler.writeAll();
           });
         }
-        return true;
+        // (when the thread can not follow, the isolates write the next ones and wait for their transactions)
+        if (writer == null || writer.isFull || app.hasModelHooks()) return true;
+        writer.add(l);
+        if (writer.count >= 200) writer.send();
+        return false;
+      },
+      flushFunc: (bool block) {
+        if (writer == null) return null;
+        if (app.settings().logs.maxDays == 0) writer.discard();
+        if (block) return writer.flush(const Duration(seconds: 15));
+        writer.send();
       },
       writeFunc: (List<log.Log> logs, bool block) {
         // don't block and wait for the write transaction to complete
@@ -97,6 +113,7 @@ log.Logger initLogger(BaseApp app) {
         if (canWait && pending.isNotEmpty) {
           await Future.wait(pending.toList()).timeout(const Duration(seconds: 15), onTimeout: () => const <void>[]);
         }
+        await writer?.close();
         await e.next();
       },
       priority: -999,

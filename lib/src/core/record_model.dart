@@ -10,6 +10,7 @@ import '../tools/filesystem/filesystem.dart' as filesystem;
 import '../tools/hook/hook.dart';
 import '../tools/inflector/inflector.dart';
 import '../tools/list/list.dart';
+import '../tools/picker/pick.dart' show KeyJsonWriter;
 import '../tools/types/types.dart';
 import '../tools/validation/validation.dart' show ValidationError, ValidationErrors;
 import 'base.dart';
@@ -289,6 +290,9 @@ class Record extends BaseModel implements DBExporter, HookTagger, FilesManager, 
 
   /// SetExpand replaces the current Record's expand with the provided expand arg data (shallow copied).
   void setExpand(Map<String, Object?>? expand) => _expand = <String, Object?>{...?expand};
+
+  /// Sets one relation of the expand data.
+  void putExpand(String name, Object value) => (_expand ??= <String, Object?>{})[name] = value;
 
   /// MergeExpand merges recursively the provided expand data into
   /// the current model's expand (if any).
@@ -626,7 +630,27 @@ class Record extends BaseModel implements DBExporter, HookTagger, FilesManager, 
   void writeJson(JsonWriter writer) {
     final RecordShape s = _current;
     if (_exportCustomData) {
-      writeJsonValue(writer, publicExport());
+      s.isAuth ? writeJsonValue(writer, publicExport()) : _writeWithCustomData(writer, s);
+      return;
+    }
+    // (the email of an auth record depends on the record)
+    if (_visibility == null && !s.isAuth && writer is! KeyJsonWriter) {
+      final RecordJson json = s.json(_collection, withExpand: _expand != null);
+      final List<ExportItem> items = json.items;
+      final bool plain = _data == null;
+      for (int i = 0; i < items.length; i++) {
+        writer.run(json.before[i]);
+        final int at = items[i].index;
+        writeJsonValue(
+          writer,
+          at == RecordShape.exportExpand
+              ? _expand
+              : plain && at != s.idIndex && s.getters[at] == null
+              ? _original[at]
+              : get(items[i].name),
+        );
+      }
+      writer.run(json.end);
       return;
     }
     writer.startObject();
@@ -634,6 +658,37 @@ class Record extends BaseModel implements DBExporter, HookTagger, FilesManager, 
       if (!_isExported(item)) continue;
       writer.key(item.name);
       writeJsonValue(writer, _exportValue(item));
+    }
+    writer.endObject();
+  }
+
+  /// The same as [publicExport] with sorted keys, with no map in between. Both lists of names are sorted.
+  void _writeWithCustomData(JsonWriter writer, RecordShape s) {
+    final Map<String, Object?> data = customData();
+    final List<String> names = <String>[
+      for (final String k in data.keys)
+        if (_visibility?[k] ?? true) k,
+    ];
+    if (names.length > 1) names.sort();
+    int at = 0;
+    void custom() {
+      writer.key(names[at]);
+      writeJsonValue(writer, data[names[at++]]);
+    }
+
+    writer.startObject();
+    for (final ExportItem item in s.export) {
+      if (!_isExported(item)) continue;
+      while (at < names.length && names[at].compareTo(item.name) < 0) {
+        custom();
+      }
+      // (the own property is the one that counts)
+      if (at < names.length && names[at] == item.name) at++;
+      writer.key(item.name);
+      writeJsonValue(writer, _exportValue(item));
+    }
+    while (at < names.length) {
+      custom();
     }
     writer.endObject();
   }

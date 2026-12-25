@@ -10,6 +10,7 @@ import 'package:pocketdox/src/core/field_relation.dart';
 import 'package:pocketdox/src/core/record_field_resolver.dart';
 import 'package:pocketdox/src/core/record_model.dart';
 import 'package:pocketdox/src/tools/dbx/dbx.dart';
+import 'package:pocketdox/src/tools/hook/hook.dart';
 import 'package:pocketdox/src/tools/hook/tagged.dart';
 import 'package:pocketdox/src/tools/router/error.dart';
 import 'package:pocketdox/src/tools/search/search.dart' show FilterData, filterQueryParam, sortQueryParam;
@@ -66,6 +67,12 @@ FutureOr<void> triggerRecordEnrichHooks(
   // without hooks there is nothing to run in between
   if (enrichHook.length() == 0) return finalizer();
 
+  final List<Handler<RecordEnrichEvent>>? batchable = enrichHook.batchable;
+  if (batchable != null) {
+    final FutureOr<void> Function()? run = _batch(app, requestInfo, records, batchable, finalizer);
+    if (run != null) return run();
+  }
+
   // Go reuses one event. A hook in JavaScript can look at it after a later record started, so each record has its own.
   FutureOr<void> iterate(App current, int i) => enrichHook.trigger(
     RecordEnrichEvent()
@@ -75,6 +82,31 @@ FutureOr<void> triggerRecordEnrichHooks(
     (RecordEnrichEvent ee) => i + 1 < records.length ? iterate(ee.app, i + 1) : finalizer(),
   );
   return iterate(app, 0);
+}
+
+/// All handlers for all [records] in one call of a script engine, or null when that is not possible.
+FutureOr<void> Function()? _batch(
+  App app,
+  RequestInfo info,
+  List<Record> records,
+  List<Handler<RecordEnrichEvent>> all,
+  FutureOr<void> Function() finalizer,
+) {
+  final Collection collection = records.first.collection();
+  for (int i = 1; i < records.length; i++) {
+    final Collection c = records[i].collection();
+    if (!identical(c, collection) && c.id != collection.id) return null;
+  }
+  final List<String> tags = records.first.hookTags();
+  final List<Object> handlers = <Object>[
+    for (final Handler<RecordEnrichEvent> h in all)
+      if (h.batchTags.isEmpty || h.batchTags.any(tags.contains)) h.batch!,
+  ];
+  if (handlers.isEmpty) return finalizer;
+  if (handlers.length > EnrichBatcher.maxHandlers) return null;
+  final EnrichBatcher batcher = (handlers.first as EnrichBatchHandler).batcher;
+  if (handlers.any((Object h) => !identical((h as EnrichBatchHandler).batcher, batcher))) return null;
+  return () => batcher.enrich(app, info, records, handlers, finalizer);
 }
 
 FutureOr<void> _defaultEnrichRecords(

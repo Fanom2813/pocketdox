@@ -47,7 +47,9 @@ HookBinder _hook<T extends Event>(Hook<T> Function(BaseApp app) pick) => (app, h
 
 HookBinder _tagged<T extends Event>(TaggedHook<T> Function(BaseApp app, List<String> tags) pick) => (app, h) {
   final TaggedHook<T> hook = pick(app, h.tags);
-  final String id = hook.bind(Handler<T>(id: h.id, func: (T e) => h.f.handle(_appOf(e), e), priority: h.priority));
+  final Handler<T> handler = Handler<T>(id: h.id, func: (T e) => h.f.handle(_appOf(e), e), priority: h.priority);
+  if (T == RecordEnrichEvent && h.f.canBatch) handler.batch = h.f;
+  final String id = hook.bind(handler);
   return () => hook.unbind([id]);
 };
 

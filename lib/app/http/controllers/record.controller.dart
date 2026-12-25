@@ -54,7 +54,11 @@ abstract final class RecordController {
     final search.Provider searchProvider = search.Provider(fieldsResolver).query(query);
 
     // use rowid when available to minimize the need of a covering index with the "id" field
-    if (!collection.isView()) searchProvider.countCol('_rowid_');
+    if (!collection.isView()) {
+      searchProvider
+          .countCol('_rowid_')
+          .countQuery((SelectQuery q, bool filtered) => fieldsResolver.countQuery(q, hasRule && !filtered ? listRule : null));
+    }
 
     List<Record> records = const <Record>[];
     final search.Result result;

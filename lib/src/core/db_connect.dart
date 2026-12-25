@@ -42,7 +42,8 @@ class DbConnection implements DbExecutor {
     this.queryTimeout = Duration.zero,
     this.manualCheckpoint = false,
   })
-    : _db = sqlite3.open(path) {
+    // (no mutex: only the isolate that opened it uses it, and sqlite3_interrupt of the watcher needs none)
+    : _db = sqlite3.open(path, mutex: false) {
     _db.execute(
       'PRAGMA busy_timeout=$busyTimeout;'
       'PRAGMA journal_mode=WAL;'
@@ -269,7 +270,7 @@ FutureOr<(int, int)> executeResult(DbExecutor db, String sql, List<Object?> para
   }
 
   if (db is! WriteDb) return on(db);
-  return db.isConcurrent(sql) ? on(db._reader) : db.run(on);
+  return db.isConcurrent(sql) ? on(db._reader) : db._runWrite(sql, params, on);
 }
 
 /// What [WriteDb.run] needs to execute [sql]. It can be called again after a lock error.
@@ -286,15 +287,45 @@ FutureOr<QueryRows> queryWhenFree(DbExecutor db, String sql, List<Object?> param
     ? db.query(sql, params)
     : db.run((DbExecutor conn) => conn.query(sql, params));
 
+/// A statement that waits for its group (see [WriteDb._runWrite]).
+class _Grouped<T> {
+  _Grouped(this._op);
+
+  final T Function(DbExecutor db) _op;
+  final Completer<T> done = Completer<T>();
+  late T _result;
+  Object? _error;
+  StackTrace? _stack;
+
+  /// Keeps the result or the error for [finish].
+  void run(DbExecutor db, {bool rethrowLock = false}) {
+    _error = null;
+    try {
+      _result = _op(db);
+    } catch (e, st) {
+      if (rethrowLock && isLockError(e)) rethrow;
+      _error = e;
+      _stack = st;
+    }
+  }
+
+  void fail(Object e, StackTrace st) {
+    _error = e;
+    _stack = st;
+  }
+
+  void finish() => _error == null ? done.complete(_result) : done.completeError(_error!, _stack);
+}
+
 /// The write connection of this isolate.
 class WriteDb implements DbExecutor {
-  WriteDb(this._conn, this._reader, {this.lockTimeout = const Duration(seconds: 30)}) : _gate = _gateOf(_conn.path);
+  WriteDb(this._conn, this._reader, {this.lockTimeout = const Duration(seconds: 30)}) : _gate = gateOf(_conn.path);
 
   /// The gate (see pd_gate_acquire) of the file: the isolates write one at a time, without a sleep in between.
   final int _gate;
 
   /// The slot of the file (-1 without a gate: then only SQLite's lock and the retries keep the writers apart).
-  static int _gateOf(String path) {
+  static int gateOf(String path) {
     int h = 0xcbf29ce484222325; // FNV-1a, 64 bits
     for (final int c in path.codeUnits) {
       h = (h ^ c) * 0x100000001b3;
@@ -393,6 +424,114 @@ class WriteDb implements DbExecutor {
     return _runLater(op, false);
   }
 
+  // ---- group commit
+  //
+  // A commit costs more than a small INSERT. When other isolates write, the single statements of this one wait
+  // together (the thread goes on with other requests) and then share one transaction. SQLite takes back only the
+  // statement that failed, so each of them still succeeds or fails alone, and nobody gets an answer before the commit.
+
+  static final RegExp _groupable = RegExp(r'\s*(?:insert|update|delete)\s', caseSensitive: false);
+  static const int _maxGroup = 128;
+  final List<_Grouped<Object?>> _group = <_Grouped<Object?>>[];
+
+  /// [run] for the statement [sql]. It may be a part of a group.
+  FutureOr<T> _runWrite<T>(String sql, List<Object?> params, T Function(DbExecutor db) op) {
+    if (_gate < 0 || (params.isEmpty && sql.contains(';')) || !sql.startsWith(_groupable)) return run(op);
+    if (!_busy && _group.isEmpty && (_token = gateAcquire(_gate, 0)) != 0) {
+      try {
+        return op(_conn);
+      } catch (e) {
+        if (!isLockError(e)) rethrow;
+      } finally {
+        _leave();
+      }
+      return run(op); // (another process has the lock)
+    }
+    final _Grouped<T> g = _Grouped<T>(op);
+    _group.add(g);
+    // (after the requests that have arrived already, they may write too)
+    if (_group.length == 1) Timer.run(_runGroups);
+    return g.done.future;
+  }
+
+  Future<void> _runGroups() async {
+    if (_busy) {
+      try {
+        await _wait();
+      } on DbError catch (e, st) {
+        // (the lock timeout)
+        final List<_Grouped<Object?>> late = _takeGroup();
+        if (_group.isNotEmpty) Timer.run(_runGroups);
+        for (final _Grouped<Object?> g in late) {
+          g
+            ..fail(e, st)
+            ..finish();
+        }
+        return;
+      }
+    } else {
+      _busy = true;
+    }
+    List<_Grouped<Object?>> all = const <_Grouped<Object?>>[];
+    try {
+      await _enter();
+      all = _takeGroup();
+      try {
+        await _commitGroup(all);
+      } finally {
+        _leave();
+      }
+    } catch (e, st) {
+      if (all.isEmpty) all = _takeGroup();
+      for (final _Grouped<Object?> g in all) {
+        g.fail(e, st);
+      }
+    } finally {
+      _release();
+      if (_group.isNotEmpty) Timer.run(_runGroups);
+    }
+    for (final _Grouped<Object?> g in all) {
+      g.finish();
+    }
+  }
+
+  List<_Grouped<Object?>> _takeGroup() {
+    final int n = _group.length > _maxGroup ? _maxGroup : _group.length;
+    final List<_Grouped<Object?>> all = _group.sublist(0, n);
+    _group.removeRange(0, n);
+    return all;
+  }
+
+  Future<void> _commitGroup(List<_Grouped<Object?>> all) async {
+    if (all.length > 1) {
+      await _retry(() => _conn.execute('BEGIN IMMEDIATE', const <Object?>[]));
+      bool open = true;
+      for (final _Grouped<Object?> g in all) {
+        g.run(_conn);
+        // (a full disk or a trigger with RAISE(ROLLBACK) ends the whole transaction)
+        if (_conn._db.autocommit) {
+          open = false;
+          break;
+        }
+      }
+      if (open) {
+        try {
+          return await _retry(() => _conn.execute('COMMIT', const <Object?>[]));
+        } catch (_) {
+          _rollback();
+        }
+      }
+    }
+    // each one alone, so that only the ones with a problem fail
+    for (final _Grouped<Object?> g in all) {
+      try {
+        await _retry(() => g.run(_conn, rethrowLock: true));
+      } on DbError catch (e, st) {
+        g.fail(e, st);
+      }
+    }
+  }
+
   Future<T> _runLater<T>(T Function(DbExecutor db) op, bool inLine) async {
     if (inLine) await _wait();
     try {
@@ -486,7 +625,7 @@ class WriteDb implements DbExecutor {
 
   @override
   FutureOr<int> execute(String sql, List<Object?> params) =>
-      isConcurrent(sql) ? executeNow(_reader, sql, params) : run(_write(sql, params));
+      isConcurrent(sql) ? executeNow(_reader, sql, params) : _runWrite(sql, params, _write(sql, params));
 
   /// A query that only reads uses the read connection, so it never sees an open transaction.
   /// Use [run] or [queryWhenFree] for a statement that writes and returns rows.

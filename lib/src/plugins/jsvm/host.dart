@@ -11,6 +11,8 @@ import '../../core/errors.dart';
 import '../../core/field.dart';
 import '../../core/record_model.dart';
 import '../../core/record_shape.dart';
+import '../../core/event_request.dart';
+import '../../core/events.dart' show EnrichBatchHandler, EnrichBatcher, RecordEnrichEvent;
 import '../../native/js_engine.dart';
 import '../../tools/cast.dart';
 import '../../tools/hook/hook.dart';
@@ -172,8 +174,17 @@ class Ref {
 }
 
 /// A function of a script, as Dart calls it.
-class JsFunction {
+class JsFunction implements EnrichBatchHandler {
   JsFunction(this._host, this._id);
+
+  /// Whether the engine can run it for a whole list.
+  bool get canBatch => _isTail;
+
+  /// Whether a function in JavaScript does nothing after `return e.next()`, see __batch in bridge.js.
+  bool _isTail = false;
+
+  @override
+  EnrichBatcher get batcher => _host;
 
   final ScriptHost _host;
   final int _id;
@@ -189,24 +200,29 @@ class JsFunction {
       throw _normalize(err);
     }
     if (r is Future<Object?>) {
-      return r.then<void>(_check, onError: (Object err, StackTrace st) {
+      return r.then<void>((Object? v) => _end(v, e), onError: (Object err, StackTrace st) {
         Error.throwWithStackTrace(_normalize(err), st);
       });
     }
+    return _end(r, e);
+  }
+
+  FutureOr<void> _end(Object? r, Event e) {
     // (a script that ended with `return e.next()` leaves the call to Dart, see __invoke in bridge.js)
-    if (r == true) {
-      final FutureOr<void> n;
-      try {
-        n = e.next();
-      } catch (err) {
-        throw _normalize(err);
-      }
-      if (n is! Future<void>) return null;
-      return n.then<void>((_) {}, onError: (Object err, StackTrace st) {
-        Error.throwWithStackTrace(_normalize(err), st);
-      });
+    if (r != true) {
+      _check(r);
+      return null;
     }
-    _check(r);
+    final FutureOr<void> n;
+    try {
+      n = e.next();
+    } catch (err) {
+      throw _normalize(err);
+    }
+    if (n is! Future<void>) return null;
+    return n.then<void>((_) {}, onError: (Object err, StackTrace st) {
+      Error.throwWithStackTrace(_normalize(err), st);
+    });
   }
 
   /// Runs it with another `$app`.
@@ -316,7 +332,7 @@ class Args {
 }
 
 /// One engine with the scripts of an isolate, and everything of Dart that they can reach.
-class ScriptHost {
+class ScriptHost implements EnrichBatcher {
   ScriptHost(
     this.app, {
     required this.types,
@@ -339,6 +355,51 @@ class ScriptHost {
   }
 
   final BaseApp app;
+
+  @override
+  FutureOr<void> enrich(
+    App app,
+    RequestInfo info,
+    List<Record> records,
+    List<Object> handlers,
+    FutureOr<void> Function() last,
+  ) {
+    if (_closed) throw const AppError('the script is not loaded any more');
+    return _enrichJs(app, info, records, handlers, last, 0);
+  }
+
+  /// The most records of one call, because a call has one time limit.
+  static const int _jsBatch = 64;
+
+  /// Runs the handlers for the records from [from] on.
+  FutureOr<void> _enrichJs(
+    App app,
+    RequestInfo info,
+    List<Record> records,
+    List<Object> handlers,
+    FutureOr<void> Function() last,
+    int from,
+  ) {
+    final int to = from + _jsBatch < records.length ? from + _jsBatch : records.length;
+    final FutureOr<Object?> r = _invokeNamed('__batch', <Object?>[
+      <Object?>[for (final Object h in handlers) (h as JsFunction)._id],
+      identical(app, this.app) ? null : app,
+      <Object?>[
+        for (int i = from; i < to; i++)
+          RecordEnrichEvent()
+            ..app = app
+            ..requestInfo = info
+            ..record = records[i],
+      ],
+    ]);
+    FutureOr<void> then(Object? v) {
+      if (v is Exception) throw v;
+      if (v != true) return null;
+      return to < records.length ? _enrichJs(app, info, records, handlers, last, to) : last();
+    }
+
+    return r is Future<Object?> ? r.then<void>(then) : then(r);
+  }
 
   /// The first one that matches an object is its type.
   final List<HostType<Object>> types;
@@ -443,6 +504,7 @@ class ScriptHost {
       case _opHook:
         final List<Object?> m = _resolve(arg)! as List<Object?>;
         final Args a = Args(this, m);
+        if (a.boolean(5)) a.of<JsFunction>(1)._isTail = true;
         onHook?.call(a.str(0), a.of<JsFunction>(1), Args(this, a.items(2)).restStrings(0), a.str(3), a.integer(4));
         return null;
     }
@@ -689,12 +751,15 @@ class ScriptHost {
 
   int _running = 0;
 
-  FutureOr<Object?> _invoke(int fn, bool handler, BaseApp? app, List<Object?> args) {
+  FutureOr<Object?> _invoke(int fn, bool handler, BaseApp? app, List<Object?> args) =>
+      _invokeNamed('__invoke', <Object?>[fn, handler, app, ...args]);
+
+  FutureOr<Object?> _invokeNamed(String name, List<Object?> args) {
     if (_closed) throw const AppError('the script is not loaded any more');
     _release();
     final FutureOr<Object?> r;
     try {
-      r = engine.call('__invoke', <Object?>[fn, handler, app, ...args]);
+      r = engine.call(name, args);
     } on JsException catch (e) {
       throw _restore(e);
     }

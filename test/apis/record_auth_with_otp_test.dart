@@ -376,6 +376,8 @@ void main() {
     // Go copies the app Store between the scenarios; the counters of this port are in the sharedStore
     // (keyed by the data dir of the app), so its raw entries are copied instead.
     Map<String, String> storeCache = <String, String>{};
+    // (a counter has the version of the settings in its key, which is another one when an app gets the slot of an old one)
+    int version = 0;
 
     final String otpAId = 'a' * 15;
     final String otpBId = 'b' * 15;
@@ -399,7 +401,10 @@ void main() {
         url: '/api/collections/users/auth-with-otp',
         body: '{"otpId":"${s.otpId}","password":"${s.password}"}',
         beforeTestFunc: (TestApp app, ServeEvent e) async {
-          storeCache.forEach((String k, String v) => app.sharedStore().setRaw(k, v));
+          storeCache.forEach(
+            (String k, String v) =>
+                app.sharedStore().setRaw(k.replaceFirst('$version:180:', '${app.settingsVersion.current}:180:'), v),
+          );
 
           final Record user = app.findAuthRecordByEmail('users', 'test@example.com');
 
@@ -419,6 +424,7 @@ void main() {
         expectedContent: <String>['"'], // it doesn't matter anything non-empty
         afterTestFunc: (TestApp app, TestResponse res) async {
           final SharedStore store = app.sharedStore();
+          version = app.settingsVersion.current;
           storeCache = <String, String>{
             for (final String k in store.keys()) k: store.getRaw(k) ?? '',
           };

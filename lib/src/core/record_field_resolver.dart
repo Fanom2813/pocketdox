@@ -11,7 +11,9 @@ import '../tools/types/types.dart';
 import 'base.dart';
 import 'errors.dart';
 import 'event_request.dart';
+import 'field.dart';
 import 'field_number.dart';
+import 'field_relation.dart';
 import 'record_field_resolver_runner.dart';
 import 'record_model.dart';
 
@@ -88,6 +90,9 @@ class RecordFieldResolver implements FieldResolver {
   final Map<String, Join> _joins = <String, Join>{};
   final Map<String, Collection> _listRuleJoins = <String, Collection>{};
 
+  /// A join can give more than one row for a record.
+  bool _toMany = false;
+
   Map<String, Object?>? _static;
 
   /// The plain `@request.*` values.
@@ -141,6 +146,63 @@ class RecordFieldResolver implements FieldResolver {
     }
     query.andWhere(expr);
     r._addJoins(query);
+  }
+
+  /// Dart only: a faster query with the same total as `COUNT(DISTINCT _rowid_)` of [query] (the list of the base
+  /// collection after [updateQuery]), or null. [onlyRule] is the filter of [query] when it has no other.
+  SelectQuery? countQuery(SelectQuery query, String? onlyRule) {
+    if (baseCollection.isView() || _listRuleJoins.isNotEmpty) return null;
+    if (_joins.isNotEmpty && onlyRule != null) {
+      final Expression? where = _relatedRule(FilterData(onlyRule));
+      if (where != null) {
+        return app.concurrentDB().select(const <String>['COUNT(*)']).from(<String>[baseCollection.name]).where(where);
+      }
+    }
+    if (_toMany) return null;
+    return query.clone().distinct(false).select(const <String>['COUNT(*)']).orderBy(const <String>[]);
+  }
+
+  /// A rule that compares a value behind a single relation, checked once for each related record and not for each record
+  /// of the base collection (posts by 500 authors: 500 checks, not 100,000).
+  Expression? _relatedRule(FilterData rule) {
+    final ({Expression Function(FieldResolver) build, bool equal, String head})? parts = rule.pathComparison();
+    if (parts == null) return null;
+    final Field? field = baseCollection.fields.getByName(parts.head);
+    if (field is! RelationField || field.isMultiple()) return null;
+    final Collection related = loadCollection(field.collectionId);
+    if (related.isView()) return null;
+
+    // With mostly different related records the usual query is the faster one.
+    final String base = baseCollection.name;
+    final String key = '[[$base.${field.name}]]';
+    final bool repeats = app
+        .concurrentDB()
+        .newQuery(
+          "SELECT 1 FROM (SELECT $key AS [[ref]] FROM {{$base}} LIMIT 128) WHERE [[ref]] != '' "
+          'GROUP BY [[ref]] HAVING COUNT(*) > 1 LIMIT 1',
+        )
+        .rows()
+        .rows
+        .isNotEmpty;
+    if (!repeats) return null;
+
+    final RecordFieldResolver nested = RecordFieldResolver(app, related, requestInfo, true);
+    final Expression matches = parts.build(nested);
+    // A missing related record is never equal to the constant, so the related records that match are enough. It is always
+    // different from it, so for != the ones that do not match are left out. (With more than one value for a related record
+    // that is not the opposite.)
+    if (!parts.equal && nested._toMany) return null;
+    final String id = '${related.name}.id';
+    final SelectQuery ids = app.concurrentDB().select(<String>[id]).from(<String>[related.name]);
+    nested.updateQuery(ids);
+    ids.distinct(false).where(parts.equal ? matches : not(matches));
+    // do not check a big collection for the few records that are used
+    if (app.concurrentDB().newQuery('SELECT 1 FROM {{${related.name}}} LIMIT 1 OFFSET 2000').rows().rows.isNotEmpty) {
+      ids.andWhere(newExp('[[$id]] IN (SELECT $key FROM {{$base}})'));
+    }
+    final Query q = ids.toQuery();
+    // (IS NOT TRUE and not NOT IN, which is NULL for a NULL key)
+    return newExp(parts.equal ? '$key IN (${q.sql})' : '($key IN (${q.sql})) IS NOT TRUE', q.params);
   }
 
   /// Resolve implements search.FieldResolver interface.
@@ -224,7 +286,8 @@ class RecordFieldResolver implements FieldResolver {
       ? baseCollection
       : getCollectionByModelOrIdentifier(app, nameOrId);
 
-  void registerJoin(String tableName, String tableAlias, [Expression? on]) {
+  void registerJoin(String tableName, String tableAlias, [Expression? on, bool toOne = false]) {
+    if (!toOne) _toMany = true;
     // (see updateQueryWithCollectionListRule)
     if (!allowHiddenFields) {
       Collection? c;

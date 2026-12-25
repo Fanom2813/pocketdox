@@ -36,6 +36,9 @@ class PocketConfig extends AppConfig {
     super.exceptionHandler = const PocketExceptionHandler(),
     // higher defaults to accommodate large file uploads/downloads
     super.bodyTimeout = const Duration(minutes: 5),
+    // (Go uses the ReadTimeout of apis/serve.go. After a slow query Dox closes the connections that were idle for this long
+    // before it reads them, so with its 30 seconds a client could get a reset for a request that it had just sent)
+    super.idleTimeout = const Duration(minutes: 5),
     super.shutdownTimeout = const Duration(seconds: 1),
   }) : super(
          // Dox signs sessions and links with it. PocketBase has neither, so only your own routes may need a fixed one.
@@ -43,11 +46,11 @@ class PocketConfig extends AppConfig {
          serverPort: port,
          http2: certificatePath != null,
          tls: certificatePath == null ? null : TlsOptions(certificatePath: certificatePath, keyPath: keyPath!),
-         // An isolate waits for its helper thread between two batches of requests, so with one isolate per CPU the
-         // CPUs sit idle (benchmark on 3 CPUs, health: 4 isolates 72k req/s, 6 87k, 8 95k). Twice the CPUs the process
-         // may use (taskset, cpuset and a cgroup quota count, Platform.numberOfProcessors does not). The Dart VM runs
-         // at most 8 isolates of one program at the same time, more only cost memory.
-         totalIsolate: isolates ?? min(max(Processors.available * 2, 2), 8),
+         // One isolate per CPU that the process may use (taskset, cpuset and a cgroup quota count,
+         // Platform.numberOfProcessors does not). More of them take turns on the CPUs, and the requests of the one
+         // that waits are late (benchmark on 3 CPUs, 3 or 6 isolates: p99 5 or 13 ms, scripts up to 34% faster with 3).
+         // The Dart VM runs at most 8 isolates of one program at the same time, more only cost memory.
+         totalIsolate: isolates ?? min(max(Processors.available, 2), 8),
          // (the realtime one needs the app of the first)
          providers: <DoxProvider>[
            if (provider != null) ...<DoxProvider>[provider, RealtimeProvider(allowedOrigins: provider.allowedOrigins)],

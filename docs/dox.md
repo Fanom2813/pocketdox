@@ -75,6 +75,8 @@ These are our own, for a reason:
   `e.app`. A hook or a transaction can give the event another app, which an injected one would miss.
 - **Database**: there is no Dox ORM. The collections, and so the tables, change while the program runs.
 - **Filters, login tokens, realtime and the JavaScript engine**: clients and `pb_hooks` depend on how they work.
+- **The writer of the logs** (`lib/src/core/log_writer.dart`, `native/pd_logs.c`): a thread for all isolates. The database
+  packages of Dox run on the isolates, and there the inserts took more time than most requests.
 
 ## In your own Dox app
 
